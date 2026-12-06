@@ -249,10 +249,14 @@ const buildPack = async (endYearInput) => {
     const cyTo = inProgress ? today : cy.end;   // a year not finished yet: figures to today
     const openingDate = fxService.dayBefore(py.start);
 
+    // v1.90.1 — the small look-ups run together; the eight heavy
+    // computations (balance sheets, income statements, cash flows, ledger)
+    // run one after another. Running all of them at once (each opening
+    // several connections itself) used up the connection pool and made
+    // the pack — and the tax filing worksheet, which uses it — fail with
+    // "timeout exceeded when trying to connect".
     const [
         { accounts }, settings, company, directors, secretaries,
-        balCur, balPrev, balOpen,
-        isCur, isPrev, cfCur, cfPrev, ledger,
     ] = await Promise.all([
         glService.getChartOfAccounts(),
         getPackSettings(),
@@ -266,13 +270,15 @@ const buildPack = async (endYearInput) => {
                FROM users u JOIN user_roles ur ON ur.user_id = u.id AND ur.revoked_at IS NULL
                JOIN roles ro ON ro.id = ur.role_id AND ro.name = 'Secretary'
                WHERE u.is_active = TRUE ORDER BY 2`).then(r => r.rows),
-        balancesAt(cyTo), balancesAt(py.end), balancesAt(openingDate),
-        glService.computeIncomeStatement({ fromDate: cy.start, toDate: cyTo, basis: BASIS.FUNCTIONAL }),
-        glService.computeIncomeStatement({ fromDate: py.start, toDate: py.end, basis: BASIS.FUNCTIONAL }),
-        glService.computeCashFlowStatement({ fromDate: cy.start, toDate: cyTo, basis: BASIS.FUNCTIONAL }),
-        glService.computeCashFlowStatement({ fromDate: py.start, toDate: py.end, basis: BASIS.FUNCTIONAL }),
-        glService.getLedgerLines({ toDate: cyTo, basis: BASIS.FUNCTIONAL }),
     ]);
+    const balCur = await balancesAt(cyTo);
+    const balPrev = await balancesAt(py.end);
+    const balOpen = await balancesAt(openingDate);
+    const isCur = await glService.computeIncomeStatement({ fromDate: cy.start, toDate: cyTo, basis: BASIS.FUNCTIONAL });
+    const isPrev = await glService.computeIncomeStatement({ fromDate: py.start, toDate: py.end, basis: BASIS.FUNCTIONAL });
+    const cfCur = await glService.computeCashFlowStatement({ fromDate: cy.start, toDate: cyTo, basis: BASIS.FUNCTIONAL });
+    const cfPrev = await glService.computeCashFlowStatement({ fromDate: py.start, toDate: py.end, basis: BASIS.FUNCTIONAL });
+    const ledger = await glService.getLedgerLines({ toDate: cyTo, basis: BASIS.FUNCTIONAL });
 
     const currency = company.functional_code || 'UGX';
     const accByCode = new Map(accounts.map(a => [a.code, a]));

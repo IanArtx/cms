@@ -17,9 +17,14 @@ const pool = new Pool({
     // SSL is required in production (DigitalOcean enforces it)
     ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
     // Pool sizing — how many simultaneous DB connections to allow
-    max: 20,                // maximum connections in the pool
+    max: parseInt(process.env.DB_POOL_MAX, 10) || 20,   // maximum connections in the pool
     idleTimeoutMillis: 30000,   // close idle connections after 30 seconds
-    connectionTimeoutMillis: 2000, // error if a connection takes more than 2 seconds
+    // v1.90.1 — how long a request may WAIT for a free connection before
+    // failing. Was 2 seconds: when a big report (the annual pack, the tax
+    // filing worksheet) kept all connections busy, other requests failed
+    // with "timeout exceeded when trying to connect" instead of waiting
+    // their turn. 15 seconds by default; DB_CONNECT_TIMEOUT_MS overrides.
+    connectionTimeoutMillis: parseInt(process.env.DB_CONNECT_TIMEOUT_MS, 10) || 15000,
 });
 
 // Test the connection when the server starts

@@ -1,4 +1,4 @@
-# Updating to v1.84.0 + v1.85.0 + v1.85.1 + v1.85.2 + v1.86.0 + v1.86.1 + v1.86.2 + v1.87.0 + v1.87.1 + v1.88.0 + v1.89.0 + v1.90.0 — step by step
+# Updating to v1.84.0 + v1.85.0 + v1.85.1 + v1.85.2 + v1.86.0 + v1.86.1 + v1.86.2 + v1.87.0 + v1.87.1 + v1.88.0 + v1.89.0 + v1.90.0 + v1.90.1 — step by step
 
 This covers **your computer (local)** first, then **both online companies**. Do the local part first: if something goes wrong there, nothing online is affected.
 
@@ -44,6 +44,8 @@ The versions:
   - **Tax filing worksheet** (Tax › Corporate tax › a year): every figure for the URA return — final and provisional — as PDF or Excel. A year can be prepared only when all its months are closed. After filing, the Treasurer uploads URA's confirmation and a Director approves it: the year's months are then **locked for good**.
   - **Pledges can be pardoned** by the Treasurer or a Director, with a reason, with or without waiving the fines.
   - **Each contribution belongs to one capital goal.** Money given without a pledge shows as "without a pledge"; a pledge only takes money paid on or after the day it was made; the primary goal no longer counts other goals' money. A goal's new **Contributions** tab lists its contributions.
+- **v1.90.1** (no database change)
+  - The tax filing worksheet (and the annual pack) no longer fail with "timeout exceeded when trying to connect"; a failed PDF / Excel download says why.
 
 > Safety rules
 > - Paste the Render database URL only into your own terminal. Never paste it into a chat or a document.
@@ -72,7 +74,7 @@ node update_live_database.js
 ```
 node update_live_database.js --apply --confirm=<the database name from A3>
 ```
-It should end with **"Database is now at 1.90.0."** Running it again only says "up to date".
+It should end with **"Database is now at 1.90.1."** Running it again only says "up to date".
 
 #### A4a. If it stops with "must be owner of table …" (local only)
 **Why:** some tables or functions in your local database were created by the PostgreSQL administrator account (`postgres`), for example when a file was run in pgAdmin. The system connects as the user in `cms\.env` (`DB_USER`), and PostgreSQL only lets a table's owner change it. Nothing was saved by the failed step.
@@ -93,7 +95,7 @@ It should end with **"Database is now at 1.90.0."** Running it again only says "
    ```
    node update_live_database.js --apply --confirm=<the database name from A3>
    ```
-   It carries on from where it stopped, and must end with "Database is now at 1.90.0."
+   It carries on from where it stopped, and must end with "Database is now at 1.90.1."
 
 If your administrator account is not called `postgres`, add `--admin=<its name>` to both commands. The online (Render) databases do not need this step.
 
@@ -239,7 +241,7 @@ Use that URL in place of `"…"` below. Keep the quotes.
 node update_live_database.js --url "…"
 node update_live_database.js --url "…" --apply --confirm=<database name it printed>
 ```
-It must end with "Database is now at 1.90.0."
+It must end with "Database is now at 1.90.1."
 
 ### B4. Fixed rate (only if that company still shows the yellow banner)
 ```
@@ -276,18 +278,18 @@ Use the **other** database's URL.
 With **GitHub Desktop**:
 1. Open the repository.
 2. Check the list of changed files.
-3. Write the summary `v1.90.0 — months closing, tax filing worksheet and URA confirmation, pledge pardons, one goal per contribution`.
+3. Write the summary `v1.90.1 — tax filing worksheet: no more database connection timeouts`.
 4. Click **Commit to main**, then **Push origin**.
 
 Or in a terminal at the project folder:
 ```
 git add -A
-git commit -m "v1.90.0 — months closing, tax filing worksheet and URA confirmation, pledge pardons, one goal per contribution"
+git commit -m "v1.90.1 — tax filing worksheet: no more database connection timeouts"
 git push
 ```
 
 ### C2. Wait for Render
-Every service (both backends and both frontends) redeploys by itself. Wait until each one shows **Live** in the Render dashboard. The version shown at the bottom of the menu becomes **1.90.0**.
+Every service (both backends and both frontends) redeploys by itself. Wait until each one shows **Live** in the Render dashboard. The version shown at the bottom of the menu becomes **1.90.1**.
 
 ## Part D — In each online company
 1. **Share capital › Registered (URSB) › Issue certificates for registered shares**, once.

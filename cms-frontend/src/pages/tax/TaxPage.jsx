@@ -575,7 +575,7 @@ const FilingWorksheetCard = ({ yearId, status }) => {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(null);
     const preview = async (k = kind) => {
-        setBusy(true); setError(null);
+        setBusy(true); setError(null); setWs(null);
         try { const r = await taxAPI.getFilingWorksheet(yearId, k); setWs(r.data.data); } catch (err) { setError(getErrorMessage(err)); } finally { setBusy(false); }
     };
     const download = async (fmt) => {
@@ -583,7 +583,17 @@ const FilingWorksheetCard = ({ yearId, status }) => {
         try {
             const r = fmt === 'pdf' ? await taxAPI.downloadFilingPdf(yearId, kind) : await taxAPI.downloadFilingXlsx(yearId, kind);
             downloadBlob(r.data, `DT-2002_${kind === 'FINAL' ? 'Return' : 'Provisional'}_${yearId}.${fmt}`);
-        } catch (err) { setError(getErrorMessage(err)); } finally { setBusy(false); }
+        } catch (err) {
+            // v1.90.1 — a failed download comes back as a file (Blob), so read
+            // the server's message out of it instead of "status code 500"
+            let msg = getErrorMessage(err);
+            try {
+                if (err.response && err.response.data instanceof Blob) {
+                    msg = JSON.parse(await err.response.data.text()).message || msg;
+                }
+            } catch (_) { /* keep msg */ }
+            setError(`The ${fmt === 'pdf' ? 'PDF' : 'Excel file'} could not be made: ${msg}`);
+        } finally { setBusy(false); }
     };
     const c = ws && ws.computation;
     const pv = ws && ws.provisional;

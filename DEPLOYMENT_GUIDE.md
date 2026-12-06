@@ -453,6 +453,11 @@ unchanged, just add the equivalent lines to `render.yaml` and
   rebuilt or is down, add `MAINTENANCE_MODE` = `on` to the backend
   service's **Environment** in Render instead — members then see the
   maintenance page even without a database. Delete it when finished.
+- **Tax filing worksheet / annual pack connection fix** (v1.90.1): no database
+  change and no new package — push the code. Optional: the backend reads
+  `DB_CONNECT_TIMEOUT_MS` (how long a request waits for a free database
+  connection, default 15000) and `DB_POOL_MAX` (default 20); leave them unset
+  unless told otherwise.
 - **Months closed and locked, tax filing worksheet and URA confirmation,
   pledge pardons, one goal per contribution** (v1.90.0): run the updater on
   **both** databases before pushing the code (it applies 1.88.0, 1.89.0 and

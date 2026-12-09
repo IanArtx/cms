@@ -999,6 +999,10 @@ export const taxAPI = {
     approveConfirmation: (id)        => api.post(`/tax/years/${id}/confirmation/approve`),
     rejectConfirmation: (id, data)   => api.post(`/tax/years/${id}/confirmation/reject`, data),
     setProvisionalFiled: (id, data)  => api.put(`/tax/years/${id}/provisional-filed`, data),
+    // v1.91.0 — the lines of the URA return each category goes on; TIN reminders
+    getUraLines:        (yearId)     => api.get('/tax/ura-lines', { params: { year_id: yearId } }),
+    saveUraLines:       (data)       => api.put('/tax/ura-lines', data),
+    remindTins:         (id)         => api.post(`/tax/years/${id}/tin-reminders`),
     recordPayment:      (data)       => api.post('/tax/payments', data),
     getCalendar:        ()           => api.get('/tax/calendar'),
     getMyWithholdings:  ()           => api.get('/tax/my-withholdings'),
@@ -1049,6 +1053,8 @@ export const certificatesAPI = {
 // ============================================================
 export const searchAPI = {
     search: (q) => api.get('/search', { params: { q } }),
+    // v1.92.0 — what a code on a printed document (or its QR code) belongs to
+    resolve: (code) => api.get('/search/resolve', { params: { code } }),
 };
 
 // ============================================================

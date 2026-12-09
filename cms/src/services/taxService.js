@@ -1045,6 +1045,63 @@ const loadTreatmentResolver = async () => {
     return catTreatment;
 };
 
+// ------------------------------------------------------------
+// v1.91.0 — START-UP COSTS (URA Schedule 2 Part 4)
+// Confirmed 7 Dec 2026: the costs spent before incorporation are
+// start-up costs, claimed at 25% a year over four years (allowance for
+// the year = cost / 4), instead of all in the first year.
+//   • first year (when its options include the time before
+//     incorporation): the costs are in the accounts, so they are ADDED
+//     BACK (Schedule 1 line 2(h)) and a quarter is DEDUCTED as the
+//     start-up allowance (Schedule 2 line 5 → Schedule 1 line 3(e));
+//   • the next three years: a quarter is deducted each year;
+//   • from the fifth year on: nothing.
+// Only ordinary expenses count — exchange losses, income tax and tax
+// penalties before incorporation are not start-up costs.
+// Returns null when there is nothing to apply.
+// ------------------------------------------------------------
+const STARTUP_EXCLUDED_GL = new Set(['5600', '5610', '5700', '5710', '5720']);
+const startupCostsFor = async (year) => {
+    const first = (await query(`
+        SELECT *, start_date::text AS start_date, end_date::text AS end_date FROM tax_years WHERE is_first_year = TRUE ORDER BY tax_years.start_date LIMIT 1`)).rows[0];
+    if (!first || first.startup_cost_spread === false) return null;
+    const n = parseInt((await query(`SELECT COUNT(*) AS n FROM tax_years WHERE start_date >= $1::date AND start_date < $2::date`,
+        [first.start_date, year.start_date])).rows[0].n, 10);
+    if (n >= 4) return null;
+    const glService = require('./glService');
+    const preEnd = addDays(first.start_date, -1);
+    const ledger = await glService.getLedgerLines({ toDate: preEnd, basis: glService.BASIS.FUNCTIONAL, includeProvisional: false });
+    const { accounts } = await glService.getChartOfAccounts();
+    const accById = new Map(accounts.map(a => [a.id, a]));
+    const items = new Map();
+    for (const l of ledger.lines) {
+        if (l.date > preEnd) continue;
+        const acc = accById.get(l.glAccountId);
+        if (!acc || acc.account_type !== 'EXPENSE' || acc.statement_section === 'INCOME_TAX' || STARTUP_EXCLUDED_GL.has(acc.code)) continue;
+        const name = l.categoryTrail || acc.name;
+        const it = items.get(name) || { item: name, date: l.date, cost: 0 };
+        it.cost += (l.debit - l.credit);
+        if (l.date < it.date) it.date = l.date;
+        items.set(name, it);
+    }
+    const rows = Array.from(items.values()).map(it => {
+        const cost = round2(it.cost);
+        const allowance = round2(cost / 4);
+        const wdvBf = round2(cost - allowance * n);
+        return { item: it.item, date: it.date, cost, wdvBf, allowance, wdvCf: round2(wdvBf - allowance) };
+    }).filter(r => Math.abs(r.cost) >= 0.01).sort((a, b) => (a.date < b.date ? -1 : 1));
+    const total = round2(rows.reduce((s, r) => s + r.cost, 0));
+    if (total <= 0) return null;
+    const allowance = round2(rows.reduce((s, r) => s + r.allowance, 0));
+    const isFirst = year.id === first.id;
+    return {
+        firstYearLabel: first.label, yearNumber: n + 1, preIncorporationTo: preEnd,
+        inAccountsThisYear: isFirst && !!first.include_pre_incorporation,
+        cost: total, addBack: isFirst && first.include_pre_incorporation ? total : 0,
+        allowance, wdvBf: round2(total - allowance * n), wdvCf: round2(total - allowance * (n + 1)), rows,
+    };
+};
+
 // THE COMPUTATION (worksheet). Read-only — nothing is saved here.
 const computeWorksheet = async (yearOrId, depth = 0) => {
     await assertMigrated();
@@ -1142,6 +1199,18 @@ const computeWorksheet = async (yearOrId, depth = 0) => {
         else deductions.push({ key: 'FX', label: 'Net unrealised foreign exchange gain — month-end revaluation (excluded from tax for this year; realised exchange results stay in)', amount: netFx, auto: true });
     }
 
+    // (c2) v1.91.0 — start-up costs at 25% a year (see startupCostsFor).
+    let startup = null;
+    try { startup = await startupCostsFor(year); } catch (e) { warnings.push(`Start-up costs could not be worked out: ${e.message}`); }
+    if (startup) {
+        if (startup.addBack > 0) {
+            addBacks.push({ key: 'STARTUP', label: `Start-up / pre-operating costs (spent before incorporation, up to ${startup.preIncorporationTo}) — claimed instead at 25% a year (Schedule 2 Part 4)`, amount: startup.addBack, auto: true });
+        }
+        if (startup.allowance > 0) {
+            deductions.push({ key: 'STARTUP_ALLOWANCE', label: `Start-up cost allowance — 25% of ${fmt(startup.cost)} (year ${startup.yearNumber} of 4)`, amount: startup.allowance, auto: true });
+        }
+    }
+
     // (d) Income already taxed at source as FINAL tax is not taxed again.
     const finalRows = await query(`
         SELECT s.id, s.source_type, s.payer_name, s.gross_functional, s.tax_functional, s.deduction_date::text AS deduction_date, rr.reference_code
@@ -1231,6 +1300,7 @@ const computeWorksheet = async (yearOrId, depth = 0) => {
         year: {
             id: year.id, label: year.label, startDate: year.start_date, endDate: year.end_date, isFirstYear: year.is_first_year,
             status: year.status, includePreIncorporation: year.include_pre_incorporation, fxRevaluationTaxable: year.fx_revaluation_taxable,
+            startupCostSpread: year.startup_cost_spread !== false, // v1.91.0
             provisionalEstimate: num(year.provisional_estimate), provisionalTaxEstimate: num(year.provisional_tax_estimate),
             preparedBy: year.prepared_by_name || null, preparedAt: year.prepared_at || null,
             approvedBy: year.approved_by_name || null, approvedAt: year.approved_at || null,
@@ -1248,6 +1318,7 @@ const computeWorksheet = async (yearOrId, depth = 0) => {
             totalRevenue: statement.totalRevenue, totalExpenses: statement.totalExpenses, fxDetail: statement.fxDetail || null,
         },
         preIncorporation,
+        startup, // v1.91.0
         profitBeforeTax,
         addBacks, totalAddBacks,
         deductions, totalDeductions,
@@ -1270,7 +1341,7 @@ const assertYearStatus = (year, allowed, action) => {
     }
 };
 
-const updateYearOptions = async (client, { taxYearId, includePreIncorporation, fxRevaluationTaxable, notes, userId }) => {
+const updateYearOptions = async (client, { taxYearId, includePreIncorporation, fxRevaluationTaxable, startupCostSpread, notes, userId }) => {
     await assertRole(client, userId, ROLES.PREPARE, 'change a tax year\'s options');
     const year = await getTaxYear(client, taxYearId, true);
     assertYearStatus(year, ['OPEN'], 'change its options');
@@ -1281,9 +1352,14 @@ const updateYearOptions = async (client, { taxYearId, includePreIncorporation, f
         WHERE id = $4
     `, [includePreIncorporation === undefined ? null : !!includePreIncorporation,
         fxRevaluationTaxable === undefined ? null : !!fxRevaluationTaxable, notes === undefined ? null : notes, taxYearId]);
+    // v1.91.0 — start-up costs at 25% a year (first year only)
+    if (startupCostSpread !== undefined && startupCostSpread !== null) {
+        if (!year.is_first_year) throw createError.badRequest('Start-up costs are set on the first tax year.');
+        await client.query('UPDATE tax_years SET startup_cost_spread = $1 WHERE id = $2', [!!startupCostSpread, taxYearId]);
+    }
     await logAction(userId, ACTIONS.SYSTEM_CONFIG_CHANGED, MODULES.FINANCE, {
         recordType: 'tax_years', recordId: taxYearId,
-        newValues: { includePreIncorporation, fxRevaluationTaxable },
+        newValues: { includePreIncorporation, fxRevaluationTaxable, startupCostSpread },
         description: `Tax year ${year.label} options changed`, client,
     });
 };

@@ -84,6 +84,53 @@ export const inlineImages = async (html) => {
     return `<!DOCTYPE html>\n${doc.documentElement.outerHTML}`;
 };
 
+// ============================================================
+// v1.92.0 — FOR SIGNING BY HAND
+// Requested 9 Dec 2026: "make sure all documents even in the meetings and
+// resolutions side can be downloaded for physical signing (without the
+// electronic signature)".
+// The same document, with every electronic signature (and its date and
+// verification code) replaced by a blank line or an empty space to sign
+// in, the company stamp left off, and the notes that only explain
+// electronic signing removed. Everything else — the text, the figures,
+// the codes and the QR code — stays exactly the same, so the signed paper
+// copy can be matched to the record in the system.
+// ============================================================
+export const hasSignatureParts = (html) => /class="(?:[^"]*\s)?(?:esig|signature-block|signature-section|stamp-overlay|hand-only|esig-only)(?:\s[^"]*)?"/.test(String(html || ''));
+
+export const toHandSigning = (html) => {
+    let doc;
+    try { doc = new DOMParser().parseFromString(String(html || ''), 'text/html'); } catch (_) { return html; }
+    doc.querySelectorAll('.esig').forEach((el) => {
+        const blank = el.getAttribute('data-blank');
+        if (blank && blank.startsWith('__choice__:')) {
+            // tick boxes, e.g. "☐ Agree  ☐ Disagree"
+            const wrap = doc.createElement('span');
+            blank.slice('__choice__:'.length).split('|').forEach((label) => {
+                const c = doc.createElement('span');
+                c.className = 'choice';
+                const t = doc.createElement('span');
+                t.className = 'tick';
+                c.appendChild(t);
+                c.appendChild(doc.createTextNode(label));
+                wrap.appendChild(c);
+            });
+            el.replaceWith(wrap);
+        } else if (blank === '__box__') {
+            const box = doc.createElement('span');
+            box.className = 'sign-box';
+            el.replaceWith(box);
+        } else {
+            el.replaceWith(doc.createTextNode(blank === null ? '_______________' : blank));
+        }
+    });
+    doc.querySelectorAll('.stamp-overlay, .esig-only').forEach(el => el.remove());
+    if (doc.body) doc.body.classList.add('hand-signing');
+    const title = doc.querySelector('title');
+    if (title && !/for signing by hand/i.test(title.textContent)) title.textContent = `${title.textContent} — for signing by hand`;
+    return `<!DOCTYPE html>\n${doc.documentElement.outerHTML}`;
+};
+
 // The message the server sent with a failed blob request.
 export const blobErrorMessage = async (err, fallback) => {
     try {

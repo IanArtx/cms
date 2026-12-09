@@ -12,7 +12,7 @@
 // 1) CHECK (read-only — changes nothing):
 //       node update_live_database.js --url "postgresql://…"
 //    Shows which company/database it reached, and for every version
-//    from 1.58.0 to 1.90.1 whether its migration is already applied.
+//    from 1.58.0 to 1.92.0 whether its migration is already applied.
 //
 // 2) APPLY the missing migrations, oldest first:
 //       node update_live_database.js --url "postgresql://…" --apply --confirm=<database name>
@@ -88,6 +88,8 @@ const VERSIONS = [
     { v: '1.89.0', file: 'migration_v1.89.0.sql', what: 'personal access rules — a permission taken away or added for one person, actions blocked, approval limits by amount and account, parts of the system hidden; written resolutions collect their signatures', check: tbl('user_access_rules') },
     { v: '1.90.0', file: 'migration_v1.90.0.sql', what: 'months closed by the Treasurer and locked for good once the URA confirmation of the tax return is approved; pledges pardoned (with or without their fines); each contribution belongs to one capital goal', check: tbl('accounting_periods') },
     { v: '1.90.1', file: null, what: '(no database change — the tax filing worksheet and the annual pack no longer run out of database connections)' },
+    { v: '1.91.0', file: 'migration_v1.91.0.sql', what: 'the URA return (DT-2002) line by line as PDF and Excel, which line each category goes on (confirmed by the Treasurers, Admin or Directors), start-up costs claimed at 25% a year, reminders to add a missing TIN', check: tbl('ura_line_mappings') },
+    { v: '1.92.0', file: null, what: '(no database change — documents carry codes and QR codes instead of "Generated", and every document can be printed for signing by hand)' },
 ];
 
 // ---- arguments ------------------------------------------------------
@@ -209,7 +211,7 @@ const printStatus = (rows) => {
         }
 
         if (!missing.length) {
-            console.log('\n✅ This database is up to date (1.90.1). Nothing to apply.');
+            console.log('\n✅ This database is up to date (1.92.0). Nothing to apply.');
             return;
         }
         console.log(`\n${missing.length} migration(s) to apply, in this order: ${missing.map(m => m.v).join(' → ')}`);
@@ -271,7 +273,7 @@ const printStatus = (rows) => {
             console.log('\n⚠️  Still missing: ' + missing.map(m => m.v).join(', '));
             process.exitCode = 1;
         } else {
-            console.log('\n✅ Database is now at 1.90.1.');
+            console.log('\n✅ Database is now at 1.92.0.');
             try {
                 const rc = await client.query(`SELECT COUNT(*) AS n, COUNT(*) FILTER (WHERE needs_attention) AS a FROM record_corrections`);
                 console.log(`   Automatic corrections logged by the v1.72.0 repair: ${rc.rows[0].n} (needing a look: ${rc.rows[0].a}) — see Reports › Records check after the code is live.`);

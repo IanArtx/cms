@@ -39,14 +39,14 @@
 // Preview / Print button in the system uses it without further changes.
 // ============================================================
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     XMarkIcon, PrinterIcon, ArrowTopRightOnSquareIcon, ArrowDownTrayIcon, MagnifyingGlassPlusIcon,
     MagnifyingGlassMinusIcon, ShareIcon, DocumentArrowDownIcon,
 } from '@heroicons/react/24/outline';
 import ScaledDocumentFrame from './ScaledDocumentFrame';
 import PdfPages from './PdfPages';
-import { VIEW_EVENT, isTouchDevice, inlineImages, blobErrorMessage } from '../../utils/documentViewer';
+import { VIEW_EVENT, isTouchDevice, inlineImages, blobErrorMessage, hasSignatureParts, toHandSigning } from '../../utils/documentViewer';
 import { detectFileType, withType, withExtension } from '../../utils/fileType';
 import { viewerAPI } from '../../api/endpoints';
 
@@ -100,10 +100,14 @@ const DocumentViewerHost = () => {
     const frameRef = useRef(null);
     const pushedRef = useRef(false);
     const pdfCache = useRef(null);              // { html, blob } — the server PDF, made once per document
+    // v1.92.0 — 'electronic' (as signed in the system) or 'hand' (blank
+    // signature lines, no stamp — to print and sign on paper)
+    const [copy, setCopy] = useState('electronic');
 
     const close = useCallback((fromBack = false) => {
         setDoc(null);
         setFile(null);
+        setCopy('electronic');
         setMessage(null);
         setBusy(null);
         pdfCache.current = null;
@@ -122,6 +126,7 @@ const DocumentViewerHost = () => {
             setZoom(1);
             setMessage(null);
             setFile(null);
+            setCopy('electronic');
             pdfCache.current = null;
             setDoc({ ...d });
             if (!pushedRef.current) {
@@ -169,6 +174,10 @@ const DocumentViewerHost = () => {
 
     const touch = isTouchDevice();
 
+    // v1.92.0 — the copy for signing by hand, made from the same page.
+    const signable = doc?.kind === 'html' && hasSignatureParts(doc.html);
+    const handHtml = useMemo(() => (signable ? toHandSigning(doc.html) : null), [signable, doc]);
+
     // "Download" buttons on a computer print straight away (as before).
     useEffect(() => {
         if (doc?.kind === 'html' && doc.autoPrint && !touch) {
@@ -182,16 +191,18 @@ const DocumentViewerHost = () => {
 
     const isHtmlDoc = doc.kind === 'html';
     const ftype = file?.type;                       // pdf | image | html | text | other
-    const shownHtml = isHtmlDoc ? doc.html : (ftype === 'html' || ftype === 'text' ? file.html : null);
-    const pdfName = withExtension(doc.title || 'document', 'pdf');
+    const byHand = isHtmlDoc && copy === 'hand' && !!handHtml;
+    const docHtml = byHand ? handHtml : doc.html;   // the copy chosen
+    const shownHtml = isHtmlDoc ? docHtml : (ftype === 'html' || ftype === 'text' ? file.html : null);
+    const pdfName = withExtension(`${doc.title || 'document'}${byHand ? ' - for signing by hand' : ''}`, 'pdf');
 
     // ---- a real PDF of a generated document (made on the server once) ----
     const serverPdf = async () => {
-        if (pdfCache.current?.html === doc.html) return pdfCache.current.blob;
-        const html = await inlineImages(doc.html);
-        const r = await viewerAPI.pdf(html, doc.title || 'document');
+        if (pdfCache.current?.html === docHtml) return pdfCache.current.blob;
+        const html = await inlineImages(docHtml);
+        const r = await viewerAPI.pdf(html, `${doc.title || 'document'}${byHand ? ' - for signing by hand' : ''}`);
         const blob = withType(r.data, 'application/pdf');
-        pdfCache.current = { html: doc.html, blob };
+        pdfCache.current = { html: docHtml, blob };
         return blob;
     };
 
@@ -232,7 +243,7 @@ const DocumentViewerHost = () => {
     };
 
     const openNewTab = () => {
-        if (isHtmlDoc) { if (!openHtmlTab(doc.html, doc.title)) setMessage('Your browser blocked the new tab — allow pop-ups for this site.'); return; }
+        if (isHtmlDoc) { if (!openHtmlTab(docHtml, doc.title)) setMessage('Your browser blocked the new tab — allow pop-ups for this site.'); return; }
         if (file?.blob && !openBlob(file.blob)) setMessage('Your browser blocked the new tab — allow pop-ups for this site.');
     };
 
@@ -311,6 +322,25 @@ const DocumentViewerHost = () => {
                         <XMarkIcon className="h-6 w-6" />
                     </button>
                 </div>
+                {/* v1.92.0 — which copy: as signed in the system, or for signing by hand */}
+                {signable && (
+                    <div className="flex items-center gap-2 flex-wrap px-2 sm:px-3 py-1.5 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 flex-shrink-0">
+                        <div className="inline-flex rounded-lg border border-gray-200 dark:border-gray-600 overflow-hidden text-xs font-medium" role="group" aria-label="Which copy">
+                            {[['electronic', 'Electronic copy'], ['hand', 'For signing by hand']].map(([k, l]) => (
+                                <button key={k} type="button" onClick={() => { setCopy(k); setMessage(null); }}
+                                    aria-pressed={copy === k}
+                                    className={`px-3 py-1.5 ${copy === k ? 'bg-primary-600 text-white' : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700'}`}>
+                                    {l}
+                                </button>
+                            ))}
+                        </div>
+                        <span className="text-[11px] text-gray-500 dark:text-gray-400">
+                            {copy === 'hand'
+                                ? 'Blank lines to sign on paper — no electronic signatures, no stamp. Print it or download the PDF.'
+                                : 'As signed in the system, with the electronic signatures and the stamp.'}
+                        </span>
+                    </div>
+                )}
                 {message && <p className="px-3 py-2 text-xs text-amber-800 bg-amber-50 flex-shrink-0" role="status">{message}</p>}
 
                 {/* Content */}

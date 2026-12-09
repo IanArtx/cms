@@ -4,7 +4,7 @@
 // and personal info. Edit mode is separate.
 // ============================================================
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { usersAPI, authAPI, certificatesAPI, sideFundAPI } from '../../api/endpoints';
 import api from '../../api/axios';
 import { formatDate, formatRelativeTime, getErrorMessage, getUploadUrl } from '../../utils/helpers';
@@ -63,39 +63,131 @@ const PROFILE_SECTIONS = (profile, sideFundDues = []) => [
 // ============================================================
 // EDIT PERSONAL INFO FORM
 // ============================================================
-const EditProfileForm = ({ user, onSuccess, onCancel }) => {
-    const [form, setForm] = useState({
-        first_name:              user?.first_name || '',
-        last_name:               user?.last_name  || '',
-        phone:                   user?.phone       || '',
-        nationality:             user?.nationality || '',
-        id_number:               user?.id_number   || '',
-        address:                 user?.address     || '',
-        emergency_contact_name:  user?.emergency_contact_name  || '',
-        emergency_contact_phone: user?.emergency_contact_phone || '',
-        // v1.70.0 — used for withholding tax on dividends / interest paid to you
-        tin:                     user?.tin || '',
-        tax_residency:           user?.tax_residency || 'RESIDENT',
-    });
+// v1.91.0 — "most of the fields and information under profile is live
+// and one can even make changes they don't intend. I would like that an
+// extra action is taken that a person consciously changes what they
+// intend to change and have it saved." (7 Dec 2026)
+// Personal details are shown read-only. "Edit details" opens the form;
+// "Review changes" lists exactly what will change (before → after); only
+// "Confirm and save" saves. Leaving with unsaved changes asks first.
+const PROFILE_FIELDS = [
+    ['first_name', 'First name'], ['last_name', 'Last name'], ['phone', 'Phone number'], ['nationality', 'Nationality'],
+    ['id_number', 'ID / Passport number'], ['tin', 'TIN'], ['tax_residency', 'Tax residency'], ['address', 'Address'],
+    ['emergency_contact_name', 'Emergency contact name'], ['emergency_contact_phone', 'Emergency contact phone'],
+];
+const RESIDENCY_LABEL = { RESIDENT: 'Resident in Uganda', NON_RESIDENT: 'Not resident in Uganda' };
+const showValue = (k, v) => (k === 'tax_residency' ? (RESIDENCY_LABEL[v] || v) : (v || '—'));
+const profileFormOf = (user) => ({
+    first_name:              user?.first_name || '',
+    last_name:               user?.last_name  || '',
+    phone:                   user?.phone       || '',
+    nationality:             user?.nationality || '',
+    id_number:               user?.id_number   || '',
+    address:                 user?.address     || '',
+    emergency_contact_name:  user?.emergency_contact_name  || '',
+    emergency_contact_phone: user?.emergency_contact_phone || '',
+    // v1.70.0 — used for withholding tax on dividends / interest paid to you
+    tin:                     user?.tin || '',
+    tax_residency:           user?.tax_residency || 'RESIDENT',
+});
+
+const EditProfileForm = ({ user, onSuccess, onCancel, onDirtyChange }) => {
+    const original = profileFormOf(user);
+    const [mode, setMode]       = useState('view'); // view | edit | review
+    const [form, setForm]       = useState(original);
     const [loading, setLoading] = useState(false);
     const [error,   setError]   = useState(null);
 
-    const handleSubmit = async (e) => {
+    const changes = PROFILE_FIELDS.filter(([k]) => String(form[k] ?? '').trim() !== String(original[k] ?? '').trim());
+    const dirty = mode !== 'view' && changes.length > 0;
+    useEffect(() => { if (onDirtyChange) onDirtyChange(dirty); }, [dirty, onDirtyChange]);
+    useEffect(() => {
+        if (!dirty) return undefined;
+        const warn = (e) => { e.preventDefault(); e.returnValue = ''; };
+        window.addEventListener('beforeunload', warn);
+        return () => window.removeEventListener('beforeunload', warn);
+    }, [dirty]);
+
+    const startEdit = () => { setForm(profileFormOf(user)); setError(null); setMode('edit'); };
+    const cancelEdit = () => { setForm(profileFormOf(user)); setError(null); setMode('view'); if (onCancel) onCancel(); };
+
+    const review = (e) => {
         e.preventDefault();
+        if (!changes.length) { setError('Nothing has changed yet.'); return; }
+        setError(null);
+        setMode('review');
+    };
+
+    const confirmSave = async () => {
         setLoading(true);
         setError(null);
         try {
-            await usersAPI.updateMyProfile(form);
+            // only the fields that changed are sent
+            await usersAPI.updateMyProfile(Object.fromEntries(changes.map(([k]) => [k, form[k]])));
+            setMode('view');
             onSuccess();
         } catch (err) {
             setError(getErrorMessage(err));
+            setMode('edit');
         } finally {
             setLoading(false);
         }
     };
 
+    if (mode === 'view') {
+        return (
+            <div className="space-y-4">
+                <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
+                    {PROFILE_FIELDS.map(([k, label]) => (
+                        <div key={k} className={k === 'address' ? 'sm:col-span-2' : ''}>
+                            <dt className="text-xs text-gray-500">{label}</dt>
+                            <dd className="text-sm text-gray-900 dark:text-gray-100 whitespace-pre-line">{showValue(k, original[k])}</dd>
+                        </div>
+                    ))}
+                </dl>
+                {!original.tin && (
+                    <p className="text-xs text-amber-700">No TIN yet — the company's income tax return lists directors and major shareholders with their TIN. Add yours if you have one.</p>
+                )}
+                <div className="flex justify-end">
+                    <button type="button" className="btn-primary inline-flex items-center gap-2" onClick={startEdit}>
+                        <PencilIcon className="h-4 w-4" /> Edit details
+                    </button>
+                </div>
+            </div>
+        );
+    }
+
+    if (mode === 'review') {
+        return (
+            <div className="space-y-4">
+                <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm text-amber-900">
+                    Check the change{changes.length === 1 ? '' : 's'} below. Nothing is saved until you press <strong>Confirm and save</strong>.
+                </div>
+                {error && <ErrorMessage message={error} onDismiss={() => setError(null)} />}
+                <table className="min-w-full text-sm">
+                    <thead><tr className="text-xs text-gray-500 text-left"><th className="py-1 pr-3">Field</th><th className="py-1 pr-3">Now</th><th className="py-1">After saving</th></tr></thead>
+                    <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                        {changes.map(([k, label]) => (
+                            <tr key={k}>
+                                <td className="py-1.5 pr-3 font-medium">{label}</td>
+                                <td className="py-1.5 pr-3 text-gray-500 line-through decoration-gray-300">{showValue(k, original[k])}</td>
+                                <td className="py-1.5 text-green-700 dark:text-green-400">{showValue(k, form[k])}</td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+                <div className="flex justify-end gap-3">
+                    <button type="button" onClick={() => setMode('edit')} className="btn-secondary" disabled={loading}>Back to editing</button>
+                    <button type="button" onClick={confirmSave} className="btn-primary inline-flex items-center gap-2" disabled={loading}>
+                        <CheckIcon className="h-4 w-4" />{loading ? 'Saving...' : 'Confirm and save'}
+                    </button>
+                </div>
+            </div>
+        );
+    }
+
     return (
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={review} className="space-y-4">
             {error && (
                 <ErrorMessage message={error} onDismiss={() => setError(null)} />
             )}
@@ -142,7 +234,8 @@ const EditProfileForm = ({ user, onSuccess, onCancel }) => {
             </div>
             <p className="text-xs text-gray-400">
                 Your TIN and tax residency decide the withholding tax on dividends and savings interest paid to you,
-                and are printed on your withholding tax certificates.
+                are printed on your withholding tax certificates, and are listed on the company's income tax return
+                if you are a director or hold 10% or more of the shares.
             </p>
             <div>
                 <label className="label">Address</label>
@@ -165,12 +258,13 @@ const EditProfileForm = ({ user, onSuccess, onCancel }) => {
                             ...p, emergency_contact_phone: e.target.value }))} />
                 </div>
             </div>
-            <div className="flex justify-end gap-3">
-                <button type="button" onClick={onCancel} className="btn-secondary">
-                    Cancel
+            <div className="flex flex-wrap items-center justify-end gap-3">
+                {changes.length > 0 && <span className="text-xs text-amber-700 mr-auto">{changes.length} unsaved change{changes.length === 1 ? '' : 's'}</span>}
+                <button type="button" onClick={cancelEdit} className="btn-secondary">
+                    Cancel — keep what is saved
                 </button>
-                <button type="submit" disabled={loading} className="btn-primary">
-                    {loading ? 'Saving...' : 'Save Changes'}
+                <button type="submit" className="btn-primary" disabled={!changes.length}>
+                    Review changes
                 </button>
             </div>
         </form>
@@ -565,9 +659,12 @@ const TwoFactorSection = ({ user, onSuccess }) => {
 // so this is purely a "for the meantime" option.
 // ============================================================
 const AvatarPickerSection = ({ profile, onSuccess }) => {
+    const confirm = useConfirm();
     const [gender, setGender]   = useState(profile?.gender || 'MALE');
     const [loading, setLoading] = useState(false);
     const [error, setError]     = useState(null);
+    // v1.91.0 — picking an avatar only selects it; "Use this avatar" saves
+    const [picked, setPicked]   = useState(null);
 
     const genders = [
         { value: 'MALE',   label: 'Male'   },
@@ -582,6 +679,7 @@ const AvatarPickerSection = ({ profile, onSuccess }) => {
         setError(null);
         try {
             await usersAPI.updateMyProfile({ gender, avatar_choice: optionId });
+            setPicked(null);
             onSuccess();
         } catch (err) {
             setError(getErrorMessage(err));
@@ -591,6 +689,7 @@ const AvatarPickerSection = ({ profile, onSuccess }) => {
     };
 
     const removeAvatar = async () => {
+        if (!(await confirm({ title: 'Remove your avatar?', message: 'Your initials will show instead (or your photo, if you uploaded one).', confirmLabel: 'Remove avatar' }))) return;
         setLoading(true);
         setError(null);
         try {
@@ -643,11 +742,13 @@ const AvatarPickerSection = ({ profile, onSuccess }) => {
             <div className="flex flex-wrap gap-3">
                 {options.map(o => (
                     <button key={o.id} type="button" disabled={loading}
-                        onClick={() => choose(o.id)}
+                        onClick={() => setPicked(o.id === profile?.avatar_choice ? null : o.id)}
                         title={o.id}
+                        aria-pressed={(picked || profile?.avatar_choice) === o.id}
                         style={{
-                            border: profile?.avatar_choice === o.id
-                                ? '2px solid #1d4ed8' : '2px solid transparent',
+                            border: picked === o.id
+                                ? '2px dashed #f59e0b'
+                                : profile?.avatar_choice === o.id && !picked ? '2px solid #1d4ed8' : '2px solid transparent',
                             borderRadius: '50%', padding: '2px', cursor: 'pointer',
                             background: 'none',
                         }}
@@ -656,6 +757,14 @@ const AvatarPickerSection = ({ profile, onSuccess }) => {
                     </button>
                 ))}
             </div>
+            {picked && (
+                <div className="mt-4 flex flex-wrap items-center gap-3 bg-amber-50 border border-amber-200 rounded-lg p-3">
+                    <IllustratedAvatar optionId={picked} size={40} />
+                    <span className="text-sm text-amber-900 flex-1">Not saved yet — this avatar is only selected.</span>
+                    <button type="button" className="btn-secondary text-sm" disabled={loading} onClick={() => setPicked(null)}>Cancel</button>
+                    <button type="button" className="btn-primary text-sm" disabled={loading} onClick={() => choose(picked)}>{loading ? 'Saving...' : 'Use this avatar'}</button>
+                </div>
+            )}
         </div>
     );
 };
@@ -680,6 +789,12 @@ const ProfilePage = () => {
     const [signatureSuccess, setSignatureSuccess] = useState(false);
     const [sideFundDues,   setSideFundDues]     = useState([]);
     const [sideFundCredit, setSideFundCredit]   = useState(null);
+    // v1.91.0 — nothing on this page is saved by just touching it
+    const confirm = useConfirm();
+    const dirtyRef = useRef(false);
+    const setDirty = useCallback((d) => { dirtyRef.current = d; }, []);
+    const [pendingSignature, setPendingSignature] = useState(null); // drawn, not saved yet
+    const [padKey, setPadKey] = useState(0);
 
     useEffect(() => {
         usersAPI.getMyProfile()
@@ -768,6 +883,8 @@ const ProfilePage = () => {
         try {
             await usersAPI.updateSignature(dataUrl);
             reloadProfile();
+            setPendingSignature(null);
+            setPadKey(k => k + 1);
             setSignatureSuccess(true);
             setTimeout(() => setSignatureSuccess(false), 3000);
         } catch (err) {
@@ -786,8 +903,26 @@ const ProfilePage = () => {
 
     if (loading) return <LoadingSpinner fullPage text="Loading profile..." />;
 
+    // v1.91.0 — save a drawn signature only when asked to, after a check
+    const saveDrawnSignature = async () => {
+        if (!pendingSignature) return;
+        const ok = await confirm({
+            title: profile?.signature_path ? 'Replace your signature?' : 'Save your signature?',
+            message: 'This signature will be placed on the documents you sign from now on. Documents you already signed keep the signature they were signed with.',
+            confirmLabel: 'Save signature',
+        });
+        if (ok) handleSignatureChange(pendingSignature);
+    };
+
     // v1.88.0 — open a section (its own address: /profile?tab=…)
-    const go = (key) => {
+    // v1.91.0 — leaving unsaved changes asks first
+    const go = async (key) => {
+        if (key !== activeTab && (dirtyRef.current || pendingSignature)) {
+            const ok = await confirm({ title: 'Leave without saving?', message: 'You have changes that are not saved. They will be lost.', confirmLabel: 'Leave without saving', danger: true });
+            if (!ok) return;
+            dirtyRef.current = false;
+            setPendingSignature(null);
+        }
         setActiveTab(key);
         setEditing(false);
         try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch { /* old browser */ }
@@ -1204,7 +1339,7 @@ const ProfilePage = () => {
                         <EditProfileForm
                             user={profile}
                             onSuccess={handleEditSuccess}
-                            onCancel={() => setActiveTab('summary')}
+                            onDirtyChange={setDirty}
                         />
                     </div>
                 )}
@@ -1238,8 +1373,17 @@ const ProfilePage = () => {
                         <p className="text-xs text-gray-400 mb-1">
                             {profile?.signature_path ? 'Draw a new signature to replace it' : 'Draw your signature'}
                         </p>
-                        <SignaturePad onChange={handleSignatureChange} />
-                        {signatureSaving && <p className="text-xs text-primary-600 mt-2">Saving...</p>}
+                        <SignaturePad key={padKey} onChange={setPendingSignature} />
+                        {pendingSignature && (
+                            <div className="mt-3 flex flex-wrap items-center gap-3 bg-amber-50 border border-amber-200 rounded-lg p-3">
+                                <span className="text-sm text-amber-900 flex-1">Not saved yet. Check the drawing above, then save it — or clear it and draw again.</span>
+                                <button type="button" className="btn-secondary text-sm" disabled={signatureSaving}
+                                    onClick={() => { setPendingSignature(null); setPadKey(k => k + 1); }}>Discard</button>
+                                <button type="button" className="btn-primary text-sm" disabled={signatureSaving} onClick={saveDrawnSignature}>
+                                    {signatureSaving ? 'Saving...' : 'Save this signature'}
+                                </button>
+                            </div>
+                        )}
                     </div>
                 )}
 

@@ -119,11 +119,14 @@ export const CompanyEmailSettings = () => {
     );
 };
 
+// v1.91.0 — choices are only saved with "Save my choices" (nothing changes
+// by just clicking an option).
 export const MyEmailPreferences = () => {
     const [data, setData] = useState(null);
     const [error, setError] = useState(null);
     const [notice, setNotice] = useState(null);
     const [busy, setBusy] = useState(false);
+    const [staged, setStaged] = useState({}); // key → mode (null = use the company setting)
     useEffect(() => {
         emailSettingsAPI.getMine().then(r => setData(r.data.data)).catch(err => setError(getErrorMessage(err)));
     }, []);
@@ -131,13 +134,25 @@ export const MyEmailPreferences = () => {
     if (!data) return <p className="text-sm text-gray-400">Loading…</p>;
     if (!data.ready) return <p className="text-sm text-gray-500">Email choices become available after the next system update.</p>;
 
-    const choose = async (key, mode) => {
+    const choose = (key, mode) => {
+        setNotice(null);
+        const k = data.kinds.find(x => x.key === key);
+        const current = k ? (k.my_mode || null) : null;
+        setStaged(p => {
+            const n = { ...p };
+            if ((mode || null) === current) delete n[key]; else n[key] = mode;
+            return n;
+        });
+    };
+    const changed = Object.keys(staged).length;
+    const save = async () => {
         setBusy(true); setError(null); setNotice(null);
         try {
-            const r = await emailSettingsAPI.saveMine({ kinds: [{ key, mode }] });
-            setData(r.data.data); setNotice(r.data.message);
+            const r = await emailSettingsAPI.saveMine({ kinds: Object.entries(staged).map(([key, mode]) => ({ key, mode })) });
+            setData(r.data.data); setNotice(r.data.message); setStaged({});
         } catch (err) { setError(getErrorMessage(err)); } finally { setBusy(false); }
     };
+    const shown = (k) => (k.key in staged ? (staged[k.key] || k.company_mode) : k.effective);
 
     return (
         <div className="space-y-4">
@@ -159,14 +174,20 @@ export const MyEmailPreferences = () => {
                         </div>
                         {k.can_change ? (
                             <div className="flex items-center gap-2 flex-wrap">
-                                <Segmented name={k.label} value={k.effective} onChange={mo => choose(k.key, mo)} disabled={busy} />
-                                {k.my_mode && <button type="button" className="text-xs text-gray-500 hover:underline" disabled={busy} onClick={() => choose(k.key, null)} title={`Company setting: ${MODE_LABEL[k.company_mode]}`}>Use company setting</button>}
+                                <Segmented name={k.label} value={shown(k)} onChange={mo => choose(k.key, mo)} disabled={busy} />
+                                {(k.key in staged ? staged[k.key] : k.my_mode) && <button type="button" className="text-xs text-gray-500 hover:underline" disabled={busy} onClick={() => choose(k.key, null)} title={`Company setting: ${MODE_LABEL[k.company_mode]}`}>Use company setting</button>}
+                                {k.key in staged && <span className="text-xs text-amber-700">changed — not saved</span>}
                             </div>
                         ) : (
                             <span className="text-xs text-gray-500 text-right">{MODE_LABEL[k.effective]} · {k.why_locked}</span>
                         )}
                     </div>
                 ))}
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+                {changed > 0 && <span className="text-xs text-amber-700 mr-auto">{changed} unsaved change{changed === 1 ? '' : 's'}</span>}
+                <button type="button" className="btn-secondary text-sm" disabled={busy || !changed} onClick={() => setStaged({})}>Discard</button>
+                <button type="button" className="btn-primary text-sm" disabled={busy || !changed} onClick={save}>{busy ? 'Saving…' : 'Save my choices'}</button>
             </div>
         </div>
     );

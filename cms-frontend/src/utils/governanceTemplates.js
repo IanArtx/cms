@@ -35,7 +35,7 @@
 
 import { docKit } from './exportUtils';
 
-const { getBaseStyles, letterhead, signatureBlock, stampOverlay, personName, statutoryLines, resolveUploadUrl } = docKit;
+const { getBaseStyles, letterhead, signatureBlock, stampOverlay, personName, statutoryLines, resolveUploadUrl, esig } = docKit;
 
 // ------------------------------------------------------------
 // Small helpers
@@ -89,10 +89,12 @@ const shares = (n) => (n === null || n === undefined || n === '' ? '—'
 
 // v1.80.0 — the person's captured signature (copied when they confirmed /
 // signed), with the time and verification code underneath.
+// v1.92.0 — all of it is electronic: "For signing by hand" leaves an empty
+// space to sign in instead (and so does a row nobody has signed yet).
 const capturedSignature = (path, at, code, fallback = '—') => {
-    if (!at) return fallback;
+    if (!at) return esig(fallback, '__box__');
     const img = path ? `<img src="${resolveUploadUrl(path)}" alt="Signature" style="height:30px;max-width:140px;display:block;" />` : '';
-    return `${img}<span style="font-size:9.5px;color:#4b5563;">${dateTime(at)}${code ? ` · <span class="code">${esc(code)}</span>` : ''}</span>`;
+    return esig(`${img}<span style="font-size:9.5px;color:#4b5563;">${dateTime(at)}${code ? ` · <span class="code">${esc(code)}</span>` : ''}</span>`, '__box__');
 };
 const docDate = (data, fallback) => data.document_date || fallback;
 
@@ -171,7 +173,7 @@ const statutoryStyles = () => {
     .stat-head .of { font-size: 11px; margin: 4px 0; letter-spacing: 1px; }
     .stat-head .co { font-size: 15px; font-weight: 700; letter-spacing: 0.5px; }
     .stat-head .reg { font-size: 11px; margin-top: 2px; }
-    .stat h3 { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; margin: 18px 0 8px; color: ${primary}; }
+    .stat h3 { break-after: avoid; page-break-after: avoid; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; margin: 18px 0 8px; color: ${primary}; }
     .stat ol.items { margin: 0 0 10px 22px; }
     .stat ol.items > li { margin-bottom: 8px; padding-left: 4px; }
     .stat .clause { margin: 6px 0 6px 18px; font-weight: 600; }
@@ -213,7 +215,6 @@ const shell = ({ title, docLabel, reference, date, body }) => `<!DOCTYPE html>
 <div class="page">
     ${letterhead(esc(docLabel), esc(reference || ''), date || new Date())}
     <div class="stat">${body}</div>
-    <div class="footer"><span>${esc(docKit.companyName())}</span><span>Generated: ${new Date().toLocaleDateString('en-GB')} at ${new Date().toLocaleTimeString('en-GB')}</span></div>
 </div>
 </body>
 </html>`;
@@ -355,14 +356,14 @@ export const proxyFormTemplate = (data) => {
             <thead><tr><th style="width:90px;">No.</th><th>Resolution</th><th style="width:60px;" class="text-center">For</th><th style="width:60px;" class="text-center">Against</th><th style="width:60px;" class="text-center">Abstain</th></tr></thead>
             <tbody>${res.map(r => `<tr><td class="font-mono">${esc(r.resolution_number)}</td><td>${esc(r.title)} <span class="muted">(${r.kind === 'SPECIAL' ? 'special' : 'ordinary'})</span></td><td></td><td></td><td></td></tr>`).join('')}</tbody>
         </table>` : ''}
-        <p style="margin-top:18px;">Signed ${dayOf(ap && ap.signed_at ? ap.signed_at : null)}.</p>
+        <p style="margin-top:18px;">Signed ${ap && ap.signed_at ? esig(dayOf(ap.signed_at), dayOf(null)) : dayOf(null)}.</p>
         <div class="signature-section">
             <div class="signature-block">Signature of member: ${ap && ap.signature_url
-                ? `<img src="${resolveUploadUrl(ap.signature_url)}" alt="Signature" style="height:32px;display:block;margin-top:2px;" />`
+                ? esig(`<img src="${resolveUploadUrl(ap.signature_url)}" alt="Signature" style="height:32px;display:block;margin-top:2px;" />`, '_______________________')
                 : '_______________________'}<br>Name: ${member ? esc(member.name) : '_______________________'}</div>
             <div class="signature-block">Signature of joint holder (if any): _______________<br>Name: _______________________</div>
         </div>
-        ${ap ? `<p class="muted" style="font-size:11px;">${ap.on_behalf
+        ${ap ? `<p class="muted esig-only" style="font-size:11px;">${ap.on_behalf
             ? `Recorded in the system by ${esc(ap.lodged_by_name || 'the Company Secretary')} from the member's form`
             : 'Lodged in the system by the member and signed with their saved signature'} on ${ap.lodged_at ? new Date(ap.lodged_at).toLocaleString('en-GB', { timeZone: 'Africa/Kampala', dateStyle: 'long', timeStyle: 'short' }) : '—'} (Kampala time)${ap.late ? ` — accepted after the deadline: ${esc(ap.late_reason || '')}` : ''}.</p>` : ''}
         <div class="notes"><strong>NOTES</strong><ol>
@@ -372,7 +373,6 @@ export const proxyFormTemplate = (data) => {
             <li>The appointment of a proxy does not prevent a member from attending and voting in person, in which case the proxy's authority is revoked.</li>
             <li>${st.proxy_votes_on_show_of_hands ? 'Under the Articles a proxy may vote on a show of hands.' : 'On a show of hands a proxy does not vote; a proxy may vote on a poll and may demand or join in demanding a poll.'}</li>
         </ol></div>
-        <p class="muted" style="font-size:11px;">Meeting reference ${esc(m.reference_code || '')}</p>
     `;
     return shell({ title: `Form of Proxy — ${meetingName(m)}`, docLabel: 'Form of Proxy', reference: m.reference_code, date: data.generated_date, body });
 };
@@ -393,7 +393,7 @@ export const attendanceRegisterTemplate = (data) => {
     const statusCell = (a) => `${ATTENDANCE_LABEL[a.status] || esc(a.status)}${a.status === 'BY_PROXY' && a.proxy_name ? `<br><span class="muted">Proxy: ${esc(a.proxy_name)}</span>` : ''}`;
     const confirmCell = (a) => (a.confirmed_at
         ? capturedSignature(a.signature_snapshot_path, a.confirmed_at, a.confirmation_code)
-        : (PRESENT.includes(a.status) ? '<span class="muted">Recorded by the secretary</span>' : '—'));
+        : esig(PRESENT.includes(a.status) ? '<span class="muted">Recorded by the secretary</span>' : '—', '__box__'));
 
     const rows = counted.map((a, i) => `
         <tr>
@@ -445,7 +445,8 @@ export const attendanceRegisterTemplate = (data) => {
             </tbody>
         </table>
         <p style="margin-top:10px;">${quorumText}</p>
-        <p class="digital-note">Each signature shown is the signature captured in the Company's system for the person named, applied by that person from his or her own account at the date and time shown. The verification code is a keyed hash of the meeting, the person and the time, and can be checked against the system's records and audit log.</p>
+        <p class="digital-note esig-only">Each signature shown is the signature captured in the Company's system for the person named, applied by that person from his or her own account at the date and time shown. The verification code is a keyed hash of the meeting, the person and the time, and can be checked against the system's records and audit log.</p>
+        <p class="hand-only" style="font-size:11.5px;">Each person present signs against his or her name.</p>
         <p>Dated ${dayOf(docDate(data, m.meeting_date))}.</p>
         <p>We certify that this is a true and complete record of the attendance at the meeting.</p>
         ${signatures(data, [['Chairperson', 'chairperson', 'Chairman'], ['Secretary', 'secretary', 'Secretary']])}
@@ -459,7 +460,6 @@ export const attendanceRegisterTemplate = (data) => {
 export const statutoryMinutesTemplate = (data) => {
     const m = data.meeting || {};
     const st = settingsOf(data);
-    const c = companyOf(data);
     const general = m.meeting_type !== 'BOARD';
     const mins = m.minutes || {};
     const att = data.attendance || [];
@@ -561,7 +561,7 @@ export const statutoryMinutesTemplate = (data) => {
         <p style="margin-top:16px;">Confirmed as a true record of the proceedings${cite(st, 'minutes')}.</p>
         <p>Dated ${dayOf(docDate(data, m.meeting_date))}.</p>
         ${signatures(data, [['Chairperson', 'chairperson', 'Chairman'], ['Secretary', 'secretary', 'Secretary']])}
-        <p class="muted" style="font-size:11px;margin-top:12px;">${esc(c.company_name)} · Meeting reference ${esc(m.reference_code || '')} · The register of attendance for this meeting is a separate document.</p>
+        <p class="muted" style="font-size:11px;margin-top:12px;">The register of attendance for this meeting is a separate document.</p>
     `;
     return shell({ title: `Minutes — ${meetingName(m)}`, docLabel: general ? 'Minutes of General Meeting' : 'Minutes of Board Meeting', reference: m.reference_code, date: data.generated_date, body });
 };
@@ -569,11 +569,12 @@ export const statutoryMinutesTemplate = (data) => {
 // ============================================================
 // 5. RESOLUTION (ordinary / special / board) — as passed at a meeting
 // ============================================================
-const resolutionBody = (data, { certified = false } = {}) => {
+// v1.92.0 — the reference line under the resolution is gone: the codes are
+// in the letterhead and down the margin.
+const resolutionBody = (data) => {
     const r = data.resolution || {};
     const m = data.meeting || {};
     const st = settingsOf(data);
-    const c = companyOf(data);
     const general = r.kind === 'ORDINARY' || r.kind === 'SPECIAL';
     const written = r.kind === 'WRITTEN_MEMBERS' || r.kind === 'WRITTEN_BOARD';
     const heading = written ? (r.treated_as_special ? 'Special Resolution (in writing)' : KIND_LABEL[r.kind]) : KIND_LABEL[r.kind];
@@ -600,7 +601,6 @@ const resolutionBody = (data, { certified = false } = {}) => {
             ${(r.clauses || []).map((cl, i) => `<div class="clause">${(r.clauses || []).length > 1 ? `${i + 1}. ` : ''}${thatClause(cl)}</div>`).join('')}
         </div>
         ${!written && voteLine(r, st) ? `<p class="muted" style="font-size:12px;">${voteLine(r, st)}${r.proposed_by_name ? ` Proposed by ${esc(r.proposed_by_name)}${r.seconded_by_name ? `, seconded by ${esc(r.seconded_by_name)}` : ''}.` : ''}</p>` : ''}
-        ${certified ? '' : `<p class="muted" style="font-size:11px;">Reference ${esc(r.reference_code || '')}${m.reference_code ? ` · Meeting ${esc(m.reference_code)}` : ''} · ${esc(c.company_name)}</p>`}
     `;
 };
 
@@ -623,13 +623,15 @@ export const writtenResolutionTemplate = (data) => {
     const sigs = data.signatories || [];
     const members = r.kind === 'WRITTEN_MEMBERS';
     const signedCount = sigs.filter(s => s.signed_at).length;
-    const pill = (s) => (s.decision === 'AGREE' ? '<span class="pill ok">AGREE</span>'
-        : s.decision === 'DISAGREE' ? '<span class="pill no">DISAGREE</span>' : '<span class="pill wait">NOT SIGNED</span>');
+    // v1.92.0 — on the copy for signing by hand each person ticks one box
+    const pill = (s) => esig(s.decision === 'AGREE' ? '<span class="pill ok">AGREE</span>'
+        : s.decision === 'DISAGREE' ? '<span class="pill no">DISAGREE</span>' : '<span class="pill wait">NOT SIGNED</span>', '__choice__:Agree|Disagree');
     const resultLine = r.result === 'CARRIED'
         ? `<p style="margin-top:12px"><strong>This resolution was passed on ${longDate(r.passed_on)}</strong>, the date on which the last ${members ? 'member' : 'director'} signed it in agreement.</p>`
         : r.result === 'LOST'
             ? '<p><strong>This resolution was NOT passed</strong>: at least one signatory did not agree, and a written resolution requires the agreement of every person entitled to vote.</p>'
-            : `<p><strong>Awaiting signatures:</strong> ${signedCount} of ${sigs.length} signed. It will be passed only when every ${members ? 'member' : 'director'} listed has signed in agreement.</p>`;
+            : `<p class="esig-only"><strong>Awaiting signatures:</strong> ${signedCount} of ${sigs.length} signed. It will be passed only when every ${members ? 'member' : 'director'} listed has signed in agreement.</p>
+               <p class="hand-only">The resolution is passed when every ${members ? 'member' : 'director'} listed has signed in agreement; it is passed on the date of the last signature.</p>`;
     const body = `
         ${resolutionBody(data)}
         <h3>Signatures of the ${members ? 'members' : 'directors'}</h3>
@@ -639,7 +641,8 @@ export const writtenResolutionTemplate = (data) => {
             <tbody>${sigs.map((s, i) => `<tr><td class="text-center">${i + 1}</td><td><strong>${esc(s.name)}</strong></td><td>${s.capacity === 'DIRECTOR' ? 'Director' : 'Member'}</td>${members ? `<td class="text-right">${shares(s.shares_held)}</td>` : ''}<td>${pill(s)}</td><td>${capturedSignature(s.signature_snapshot_path, s.signed_at, s.confirmation_code, '<span class="muted">Not signed yet</span>')}</td></tr>`).join('')}</tbody>
         </table>
         ${resultLine}
-        <p class="digital-note">Each signature shown is the signature captured in the Company's system for the person named, applied by that person from his or her own account at the date and time shown. The verification code is a keyed hash of the resolution, the signatory, the decision and the time, and can be checked against the system's records and audit log.</p>
+        <p class="digital-note esig-only">Each signature shown is the signature captured in the Company's system for the person named, applied by that person from his or her own account at the date and time shown. The verification code is a keyed hash of the resolution, the signatory, the decision and the time, and can be checked against the system's records and audit log.</p>
+        <p class="hand-only" style="font-size:11.5px;">Each person ticks "Agree" or "Disagree", signs against his or her name, and writes the date beside the signature.</p>
         ${data.secretary_user_id || data.secretary_name ? signatures(data, [['Company Secretary', 'secretary', 'Secretary']]) : ''}
     `;
     return shell({ title: `${KIND_LABEL[r.kind] || 'Written Resolution'} ${r.resolution_number || ''}`, docLabel: 'Written Resolution', reference: r.reference_code, date: data.generated_date, body });
@@ -662,7 +665,6 @@ export const certifiedResolutionTemplate = (data) => {
         </div>
         ${filing ? `<p style="font-size:12px;">For registration with the Registrar of Companies, Uganda Registration Services Bureau${cite(st, 'filing')}, within ${esc(st.resolution_filing_days)} days after the resolution was passed${r.filing_due_date ? ` — that is, by <strong>${plainDate(r.filing_due_date)}</strong>` : ''}.${r.filed_on ? ` Filed on ${plainDate(r.filed_on)}${r.filing_reference ? ` (URSB reference ${esc(r.filing_reference)})` : ''}.` : ''}</p>` : ''}
         ${lodgedBy(data)}
-        <p class="muted" style="font-size:11px;margin-top:6px;">Resolution reference ${esc(r.reference_code || '')}</p>
     `;
     return shell({ title: `Certified copy — ${r.resolution_number || ''}`, docLabel: 'Certified True Copy', reference: r.reference_code, date: data.generated_date, body });
 };

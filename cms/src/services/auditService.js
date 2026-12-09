@@ -114,6 +114,7 @@ const ACTIONS = {
     PLEDGE_PARDONED:        'PLEDGE_PARDONED',        // v1.90.0
     FINE_WAIVED:            'FINE_WAIVED',            // v1.90.0
     CONTRIBUTION_GOAL_SET:  'CONTRIBUTION_GOAL_SET',  // v1.90.0 — the goal a contribution belongs to
+    URA_LINES_SET:          'URA_LINES_SET',          // v1.91.0 — lines of the URA return for categories / accounts
     USER_ACCESS_RESTORED:   'USER_ACCESS_RESTORED',   // v1.86.0
     USER_INVITED:           'USER_INVITED',           // v1.86.0
     USER_INVITATION_REVOKED:'USER_INVITATION_REVOKED',// v1.86.0

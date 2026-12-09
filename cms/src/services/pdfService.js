@@ -20,11 +20,36 @@
 // job now also does, inherits that exact same, already-accepted
 // tradeoff rather than introducing a new one).
 // ============================================================
+// v1.91.0 — a failure here now says WHY (e.g. "Could not find Chrome")
+// instead of the generic "Something went wrong".
+const pdfError = (e) => {
+    const { createError } = require('../utils/errors');
+    const reason = String((e && e.message) || e).split('\n')[0].slice(0, 300);
+    const hint = /could not find (chrome|expected browser)/i.test(reason)
+        ? ' The server has no Chrome to make PDFs: in cms run "npx puppeteer browsers install chrome" (online: redeploy with the build command in render.yaml).'
+        : '';
+    return createError.internal(`The PDF could not be made on the server: ${reason}.${hint}`);
+};
+
 const renderHtmlToPdfBuffer = async (html, options = {}) => {
+    try {
+        return await renderHtmlToPdfBufferInner(html, options);
+    } catch (e) {
+        if (e && e.isOperational) throw e;
+        // eslint-disable-next-line no-console
+        console.error('PDF rendering failed:', e);
+        throw pdfError(e);
+    }
+};
+
+const renderHtmlToPdfBufferInner = async (html, options = {}) => {
     const puppeteer = require('puppeteer');
     const browser = await puppeteer.launch({
         headless: true,
-        args: ['--no-sandbox', '--disable-setuid-sandbox'],
+        // v1.91.0 — '--disable-dev-shm-usage': on small hosted servers the
+        // shared-memory area is tiny and Chrome crashed on longer pages
+        // (the tax filing worksheet), which surfaced as "Something went wrong".
+        args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
     });
     try {
         const page = await browser.newPage();
@@ -57,11 +82,25 @@ const renderHtmlToPdfBuffer = async (html, options = {}) => {
 // The page size, margins and "Page x of y" come from the document's own
 // @page rules (preferCSSPageSize), exactly as when printing.
 // ============================================================
-const renderViewerHtmlToPdf = async (html, { timeoutMs = 30000 } = {}) => {
+const renderViewerHtmlToPdf = async (html, opts = {}) => {
+    try {
+        return await renderViewerHtmlToPdfInner(html, opts);
+    } catch (e) {
+        if (e && e.isOperational) throw e;
+        // eslint-disable-next-line no-console
+        console.error('PDF rendering failed:', e);
+        throw pdfError(e);
+    }
+};
+
+const renderViewerHtmlToPdfInner = async (html, { timeoutMs = 30000 } = {}) => {
     const puppeteer = require('puppeteer');
     const browser = await puppeteer.launch({
         headless: true,
-        args: ['--no-sandbox', '--disable-setuid-sandbox'],
+        // v1.91.0 — '--disable-dev-shm-usage': on small hosted servers the
+        // shared-memory area is tiny and Chrome crashed on longer pages
+        // (the tax filing worksheet), which surfaced as "Something went wrong".
+        args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
     });
     try {
         const page = await browser.newPage();

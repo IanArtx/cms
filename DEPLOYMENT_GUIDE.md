@@ -453,6 +453,23 @@ unchanged, just add the equivalent lines to `render.yaml` and
   rebuilt or is down, add `MAINTENANCE_MODE` = `on` to the backend
   service's **Environment** in Render instead — members then see the
   maintenance page even without a database. Delete it when finished.
+- **Codes and QR codes instead of "Generated", documents printable for signing
+  by hand** (v1.92.0): no database change. The frontend has one new package,
+  `qrcode` — locally run `npm install` in `cms-frontend` once; Render installs
+  it when it builds the frontend. The QR codes hold the address the system is
+  opened at (`<address>/find/<code>`), so each company's codes open its own
+  system.
+- **URA return line by line, start-up costs, TIN reminders, profile saved on
+  purpose, PDFs online** (v1.91.0): run the updater on each database (adds
+  `ura_line_mappings`, `tax_years.startup_cost_spread`, `tin_reminders`).
+  **The backend's build command changed** to
+  `npm install && npx puppeteer browsers install chrome` — this downloads the
+  Chrome that makes PDFs into `cms/.cache/puppeteer` (see `cms/.puppeteerrc.cjs`);
+  without it every PDF failed online with "Something went wrong". Render takes it
+  from `render.yaml` / `render.company-b.yaml` when the Blueprint syncs; if a
+  backend's **Settings › Build Command** still shows `npm install`, change it by
+  hand to the line above and deploy. Locally, run
+  `npx puppeteer browsers install chrome` once in `cms` after `npm install`.
 - **Tax filing worksheet / annual pack connection fix** (v1.90.1): no database
   change and no new package — push the code. Optional: the backend reads
   `DB_CONNECT_TIMEOUT_MS` (how long a request waits for a free database

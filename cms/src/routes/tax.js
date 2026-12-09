@@ -160,6 +160,7 @@ router.patch('/years/:id/options',
     [
         body('include_pre_incorporation').optional().isBoolean(),
         body('fx_revaluation_taxable').optional().isBoolean(),
+        body('startup_cost_spread').optional().isBoolean(), // v1.91.0
         body('notes').optional({ values: 'null' }).isString(),
     ],
     validateRequest, c.updateYearOptions);
@@ -204,6 +205,14 @@ router.post('/years/:id/confirmation/reject', requireRoles(APPROVE), validators.
 router.put('/years/:id/provisional-filed', requireRoles(PREPARE), validators.idParam('id'),
     [body('filed_on').isISO8601().withMessage('The date it was filed is required').custom(notFutureDate),
         body('reference').optional({ values: 'falsy' }).trim().isLength({ max: 100 })], validateRequest, c.recordProvisionalFiling);
+
+// ---- v1.91.0 — lines of the URA return, TIN reminders ----
+// Who may change the lines is checked in uraReturnService (Treasurer,
+// Assistant Treasurer, Admin, Director).
+router.get('/ura-lines', requireRoles(VIEW), [query('year_id').optional().isInt({ min: 1 })], validateRequest, c.getUraLines);
+router.put('/ura-lines', requireRoles(['Treasurer', 'Assistant Treasurer', 'Admin', 'Director']),
+    [body('changes').isArray({ min: 1, max: 500 }).withMessage('Nothing to save')], validateRequest, c.saveUraLines);
+router.post('/years/:id/tin-reminders', requireRoles(PREPARE.concat(APPROVE)), validators.idParam('id'), validateRequest, c.remindTinsNow);
 
 // ---- payments to / from URA ---------------------------------
 router.post('/payments',

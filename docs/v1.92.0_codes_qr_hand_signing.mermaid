@@ -1,0 +1,23 @@
+%% v1.92.0 — codes and QR codes instead of "Generated"; every document printable for signing by hand
+flowchart TD
+    subgraph R["Rendering a document (exportUtils / governanceTemplates)"]
+        A["Template + data"] --> B["withDocIdentity(reference, Document ID)\n(Documents passes the saved document's own codes)"]
+        B --> C["Letterhead: information block\nOur reference · Document No. · Document ID · Date\n+ QR code (19 mm)"]
+        B --> D["Left margin of every page:\ncompany · type · Ref. · Doc. · ID (upwards)\n+ small QR code (13 mm)\n+ fold / punch marks"]
+        A --> E["Signatures, dates, verification codes\nmarked .esig · stamp .stamp-overlay\nnotes .esig-only · instructions .hand-only"]
+        X["No more: 'Generated: … at …',\n'CONFIDENTIAL — For authorised members only'"]
+    end
+    subgraph V["Document viewer"]
+        C & D & E --> F{"Which copy?"}
+        F -->|"Electronic copy"| G["As signed in the system:\nsignatures, verification codes, stamp"]
+        F -->|"For signing by hand"| H["toHandSigning():\n.esig → blank line / empty box\nDecision → ☐ Agree ☐ Disagree\nstamp and .esig-only removed, .hand-only shown"]
+        G & H --> I["Print / Save as PDF · Download PDF · New tab · Share\n('… - for signing by hand.pdf')"]
+    end
+    subgraph Q["Finding the record from the paper"]
+        J["Scan the QR code\n<system address>/find/<code>"] --> K{"Signed in?"}
+        K -->|no| L["Sign in, then back to /find/<code>"] --> M
+        K -->|yes| M["GET /api/search/resolve?code=\n(Document ID or reference code, any case)"]
+        M --> N["references_registry → the table using it\n(documents, meetings, resolutions, transactions,\ninvestments, projects, loans, …)"]
+        N --> O["Opens the page (it checks the person's permissions)\ne.g. /documents?doc=12 · /meetings/7 · /transactions?search=REF"]
+        P["Type the code in the search box"] --> M
+    end

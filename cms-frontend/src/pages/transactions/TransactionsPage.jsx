@@ -926,6 +926,8 @@ const TransactionsPage = () => {
     const [filters, setFilters] = useState({
         account_id: '', inflow_type: '', from_date: '', to_date: '',
         investment_id: searchParams.get('investment_id') || '',
+        // v1.92.0 — a code from a printed document (/find/<code>)
+        search: searchParams.get('search') || '',
     });
     const [investmentOptions, setInvestmentOptions] = useState([]);
     useEffect(() => {
@@ -1323,6 +1325,13 @@ const TransactionsPage = () => {
                     </button>
                 </div>
             </div>
+
+            {filters.search && (
+                <p className="mb-3 text-sm text-gray-600">
+                    Showing the code <span className="font-mono font-semibold">{filters.search}</span>{' '}
+                    <button type="button" className="underline text-gray-500" onClick={() => { setFilters(p => ({ ...p, search: '' })); setPage(1); }}>show all</button>
+                </p>
+            )}
 
             <DataTable
                 columns={columns}

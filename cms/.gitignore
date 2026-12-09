@@ -10,6 +10,9 @@ node_modules/
 uploads/*
 !uploads/.gitkeep
 
+# Headless Chrome for PDFs (v1.91.0 — downloaded at install, see .puppeteerrc.cjs)
+.cache/
+
 # Logs
 npm-debug.log*
 *.log

@@ -1,8 +1,8 @@
 # The CMS Bible
 ### The Complete Technical Reference for the ZWECK TUKULA Ltd Company Management System
 
-**Version documented:** 1.90.1
-**Last updated:** 6 December 2026
+**Version documented:** 1.92.0
+**Last updated:** 9 December 2026
 **Status:** Living document — update this file in the same session as any code change (see "How to Keep This Document Alive" near the end).
 
 ---
@@ -2993,6 +2993,70 @@ Preview on the page, download as **PDF** or **Excel**. Warnings are printed with
 
 Diagram `docs/v1.90.0_months_tax_goals.mermaid`.
 
+#### 60. The URA Return Line by Line, Start-up Costs at 25% a Year, TIN Reminders, Profile Changes Saved on Purpose, and PDFs Online (v1.91.0)
+
+Requested directly (7 Dec 2026): "let us build one that follows the URA sheet exactly and produceable in a way that it has already been like, the EXCEL and PDF way." Confirmed the same day: follow the URA file `IT_Return_NonIndividual.xls` as downloaded (the visible "(2023)" sheets, form version 10.0); "treasurer(s) including assistants, admin and Directors can be allowed to confirm and change the lines"; "lets go with the 25% a year depreciation for the startup costs (but also include a note about them in the pdf when applied)"; "TINs should come from the person's profile and the shareholding should show registered and actual … show it as missing … and send a reminder"; and on My Profile: "an extra action is taken that a person consciously changes what they intend to change and have it saved."
+
+**60.1 The return's lines** (`cms/src/services/uraDt2002Form.js`). A catalogue of URA's lines with their exact labels: Section C, Section E (balance sheet), Section F (income statement), Schedule 1 (chargeable income), Schedule 2 (capital allowances, Part 4 start-up costs). Each line has a code (e.g. `F.6p`, `F.4d2`, `S1.2h`, `E.3a.iii.a`); headings, lines and totals (a total lists the lines it adds or subtracts). `refOf(code)` gives the reference printed on the worksheet, e.g. "Sec F 6(p)". When URA changes its form, only this file changes.
+
+**60.2 Which line each category goes on** (`ura_line_mappings`, Tax › Corporate tax › **Lines of the return**). For income and for expenses separately, a category (or a ledger account) is mapped to one line of Section F; F.7 "Other expenses" also takes a description. The worksheet decides each amount's line in this order:
+1. **Start-up** — expenses dated before incorporation go to F 6(v) when start-up costs are claimed (60.3).
+2. **Fixed** — accounts that can only go one way: 4000 → F 4(a); 4600 → F 4(l); 4610 → F 4(k); 5100 → F 9(a); 5600 → F 9(f); 5610 → F 9(e); 5720 → F 7.
+3. **Saved** — the line saved for the category; a line saved on a parent category applies to its sub-categories (**Inherited**).
+4. **Account** — a line saved for the ledger account.
+5. **Suggested** — guessed from the category's name (e.g. "rent" → rent line).
+6. **Default** — the account group's usual line (41xx–45xx → F 4(j), 5000/5150/5200/5400/5500 → F 7, 5160 → F 6(r), 5300 → F 8(c)).
+Who may save: Treasurer, Assistant Treasurer, Admin, Director (`PUT /tax/ura-lines`, audited `URA_LINES_SET`); everyone with tax access can view (`GET /tax/ura-lines`). Changes are staged on the page and saved with **Save** (or **Discard**); **Confirm all … suggested lines as shown** saves every suggestion as it is. Badges: *Confirmed*, *From its parent*, *Suggested*, *Always this line*, *Start-up costs*. The worksheet warns while any line is still only suggested.
+
+**60.3 Start-up costs at 25% a year** (`taxService.startupCostsFor`, `tax_years.startup_cost_spread`, default on). In the first year (when the year includes the transactions before incorporation), the pre-incorporation expenses are **added back** and **25% of them is deducted** as the start-up allowance; each later year deducts another 25% until four years are claimed. The computation, the worksheet's Schedule 1 2(h) / 3(e) and Schedule 2 Part 4 show it, and the PDF prints a note: what was spent, this year's allowance, what is left. The option is on the first year's **Options** card; unticked, the costs are deducted in full in the first year as before. A year already prepared must be sent back and prepared again to pick it up.
+
+**60.4 The worksheet** (`uraReturnService.build`, `uraReturnRender`, Tax › Corporate tax › a year › **Filing worksheet (DT-2002)** › *Final return*). Preview on the page in tabs (Sec B–C, D, E, F, H, SCH 1, SCH 2–3, "show nil lines"), **PDF** in URA's tab order, **Excel** with one sheet per URA tab (totals are formulas) plus "Made up of" (which categories make each line).
+- **Section D** — officers (Directors, Secretary) and shareholders with 10% or more, each with the TIN from their profile, and the holding **registered** (URSB) and **actual**; URA's form takes the registered percentage.
+- **Section E** — the balance sheet at the year end; bank and mobile money at the year-end rate; capital pending allotment (3020) under "Any other Reserve".
+- **Section F** — every income and expense line; F 11 must equal profit before tax (checked).
+- **Schedule 1** — chargeable income: add-backs, start-up costs, deductions, foreign exchange gains/losses when not taxable, income taxed finally.
+- **Section H** — provisional payments with bank details, withholding tax credits with the payer's TIN and certificate, the refund account.
+- **Warnings** — F 11 ≠ profit before tax, assets ≠ equity + liabilities, unconfirmed lines, missing TINs. **Notes** — start-up costs, 3020, bank balances.
+The provisional worksheet is unchanged (§59.2).
+
+**60.5 Missing TINs** (`tin_reminders`). Anyone the worksheet needs (Directors, Secretary, shareholders with 10% or more) without a TIN on their profile is shown as *missing* and gets a notification and an email asking them to add it (My Profile › Personal details) — automatically at most once a week each, or at once with **Remind them now** (`POST /tax/years/:id/tin-reminders`, Treasurer / Assistant Treasurer / Director).
+
+**60.6 Profile changes saved on purpose.** My Profile › Personal details opens read-only; **Edit details** → change → **Review changes** (a before/after table of only what changed) → **Confirm and save**; only changed fields are sent. Leaving the page with unsaved changes asks first. Photo: choosing a picture or avatar only previews it — **Use this avatar** saves; removing asks first. Signature: drawing no longer saves by itself — **Save this signature** (with a confirmation) or **Discard**. Email notifications: choices are marked "changed — not saved" until **Save my choices**.
+
+**60.7 PDFs online.** Every PDF (worksheet, annual pack, documents) failed online with "Something went wrong" while Excel worked: the Chrome that makes PDFs was not available to the running server on Render. Now `cms/.puppeteerrc.cjs` keeps Chrome in `cms/.cache/puppeteer`, the backend's build command is `npm install && npx puppeteer browsers install chrome` (render.yaml, render.company-b.yaml), Chrome starts with `--disable-dev-shm-usage`, and a PDF that still fails says why ("The PDF could not be made on the server: …").
+
+Endpoints: `GET /tax/ura-lines?year_id=`, `PUT /tax/ura-lines` `{ changes: [{ nature, category_id | gl_code, line_code, other_head }] }`, `POST /tax/years/:id/tin-reminders`; `PATCH /tax/years/:id/options` accepts `startup_cost_spread`. Diagram `docs/v1.91.0_ura_return.mermaid`.
+
+#### 61. Codes and QR Codes Instead of "Generated", and Every Document Printable for Signing by Hand (v1.92.0)
+
+Requested directly (9 Dec 2026): "first lets make sure all documents even in the meetings and resolutions side can be downloaded for physical signing. (without the electronic signature) and i would like that the generated comment not appear on the document anymore for this makes it less formal and professional. We just adopt some codes and generated QR codes that can be rendered on the sides that are searchable in the system like most German documents and letters." Then: "on the written resolution on the decision column … this should be a checkbox type" and "let the confidential line go but i think it can be conditional depending on the downloading party but on a later version" (pending pack).
+
+**61.1 What left every generated document.** "Generated: <date>" under the reference (top right), the footer "<company> · Generated: <date> at <time>", the line "CONFIDENTIAL — For authorised members only" (also on the manual's cover), the sentence "It was generated automatically …" on notices to shareholders, and the small "Reference … · Meeting …" lines under resolutions, proxy forms and minutes (the codes now carry them).
+
+**61.2 Identification in the style of a German business letter (DIN 5008)** (`cms-frontend/src/utils/docIdentity.js`, `exportUtils.letterhead`, used by every template).
+- *Information block*, top right: **Our reference** (the record's own reference, e.g. the meeting `MTG-AGM-202612-00001` or the transaction), **Document No.** (the document's own number in Documents, when it is a saved document), **Document ID** (`references_registry.public_id`, 10 random letters/digits that reveal nothing about how many records exist) and **Date** — with a **QR code** (19 mm).
+- *Left margin of every printed page*: company · document type · Ref. · Doc. · ID, written upwards, with a small QR code (13 mm) at the foot — a loose page can always be traced.
+- *Fold and punch marks* on the left edge (fold at 105 mm and 210 mm, punch mark at 148.5 mm).
+- The bottom margin keeps "<company> · Reg. No." and "Page x of y".
+- Which codes: `withDocIdentity({ reference, publicId }, render)` — Documents (all documents, My Documents, shareholding receipts) passes the saved document's own number and Document ID; a preview of an unsaved document shows the record's reference only. A reference that is not a code (e.g. "Complete" on the manual) is printed as before, without a QR code.
+- The QR code holds `<the address the system is opened at>/find/<Document ID or code>`; it decodes from a printed page (checked at 150 dpi).
+
+**61.3 Finding a record by its code** (`referenceLookupService.js`, `GET /api/search/resolve?code=`, page `/find/:code`).
+- The code may be a Document ID or a reference code, in any letter case. The service finds the reference, then the table that uses it (documents, meetings, resolutions, transactions, investments, projects, money market funds, loans, capital goals, requisitions, transfers, grants, events, fines, dividends, share allotments / certificates / changes, contributions, pledges, payment acknowledgements, tax payments, tax at source, withholding tax, savings, side fund) and returns what it is and where it is shown (e.g. `/documents?doc=12`, `/meetings/7`, `/transactions?search=<ref>`).
+- `/find/<code>` opens that page straight away; someone not signed in signs in first and comes back. The page opened still checks the person's own permissions; the title of a document, transaction or investment is only shown to someone allowed to see that kind of record.
+- The search box at the top shows the record first under **Code on a document** when a code is typed exactly. Transactions accepts `?search=` ("Showing the code … show all").
+
+**61.4 For signing by hand** (`documentViewer.toHandSigning`, `DocumentViewerHost`). Every generated document with signatures opens with two choices above the page: **Electronic copy** (as signed in the system) and **For signing by hand**. Print / Save as PDF, Download PDF, New tab and Share use the copy chosen; the PDF is named "… - for signing by hand.pdf". The hand copy is the same page with:
+- every electronic signature, its date and verification code (marked `.esig` in the templates) replaced by a blank line, or an empty box in a table;
+- on a written resolution, the Decision column as two tick boxes: ☐ Agree ☐ Disagree;
+- the company stamp left off, the notes that explain electronic signing removed (`.esig-only`), short instructions added (`.hand-only`, e.g. "Each person present signs against his or her name");
+- the text, figures, codes and QR codes unchanged, so the signed paper matches the record.
+This covers every meeting and resolution document (notice, proxy form, register of attendance, minutes, resolution, written resolution, certified copy) and every other generated document with signature lines (receipts, certificates, statements …).
+
+**61.5 New frontend package:** `qrcode` (makes the QR codes in the browser as pictures inside the page, so they also print in the server-made PDF). No database change.
+
+Diagram `docs/v1.92.0_codes_qr_hand_signing.mermaid`.
+
 ---
 
 ## 5. Deployment Guide
@@ -3231,6 +3295,8 @@ Derived from the `cms/migration_vX.X.0.sql` files' own header comments — each 
 
 | Version | What changed |
 |---|---|
+| 1.92.0 | **Codes and QR codes instead of "Generated"; every document printable for signing by hand.** Requested 9 Dec 2026. Every generated document drops "Generated: …" and the confidential line, and carries a German-style information block (Our reference · Document No. · Document ID · Date) with a QR code, the codes down the left margin of every page with a small QR code, and fold / punch marks. The QR code opens `/find/<code>`, which opens the record in the system (`GET /api/search/resolve`); codes can also be typed into the search box. The document viewer offers **Electronic copy** or **For signing by hand** (blank signature lines, tick boxes for Agree / Disagree, no stamp) for every document, the meeting and resolution documents included. New frontend package `qrcode`; no database change. See §61. |
+| 1.91.0 | **The URA return line by line; start-up costs at 25% a year; TIN reminders; profile changes saved on purpose; PDFs online.** Requested 7 Dec 2026: "let us build one that follows the URA sheet exactly and produceable in a way that it has already been like, the EXCEL and PDF way." The final-return filing worksheet now follows URA's Excel return `IT_Return_NonIndividual.xls` (DT-2002, the "(2023)" sheets, form version 10.0): the same tabs, the same lines in URA's own words, every figure from the books. Each income and expense category is put on a line of Section F (`ura_line_mappings`); the Treasurer, Assistant Treasurer, Admin or a Director confirms or changes the lines. Costs before incorporation are claimed as start-up costs at 25% a year over four years (`tax_years.startup_cost_spread`, Schedule 2 Part 4), with a note in the PDF. TINs come from each person's profile, the shareholders show registered and actual holdings, and people without a TIN are reminded (`tin_reminders`). My Profile, the signature, the avatar and the email choices are saved only after a deliberate confirm. Online PDFs ("Something went wrong") fixed: the build now downloads Chrome into the app's own folder. See §60. |
 | 1.90.1 | **Tax filing worksheet and annual pack: database connections.** Reported 6 Dec 2026: previewing the DT-2002 filing worksheet showed "The balance sheet could not be built: timeout exceeded when trying to connect" and a download failed with "Request failed with status code 500". Cause: the annual pack (§57), which the worksheet uses for the balance sheet, ran eight heavy computations at the same time, each opening several database connections, so the pool (20 connections) was used up and requests waiting more than 2 seconds for a connection failed. Fix: the pack's small look-ups still run together, the heavy computations (balance sheets, income statements, cash flows, ledger) run one after another; a request now waits up to 15 seconds for a free connection (`DB_CONNECT_TIMEOUT_MS`, pool size `DB_POOL_MAX`, both optional). A failed worksheet PDF / Excel download now shows the server's message instead of "status code 500". No database change. |
 | 1.90.0 | **Months closed and locked; DT-2002 filing worksheet and URA confirmation; pledge pardons; one goal per contribution.** Requested 13 Nov 2026. The Treasurer closes each month after a checklist (Reports › General Ledger › Months); an Admin may reopen the newest closed month with a reason until the year's return is approved; the database itself refuses changes dated in a closed or locked month. Tax › a year: filing worksheet for the final and provisional returns (PDF / Excel); preparing a year needs all its months closed; the URA confirmation is uploaded and approved by a Director, which locks the year's months for good. Pledges can be pardoned by the Treasurer or a Director with a reason, with or without waiving their fines. Each contribution belongs to one capital goal; money given without a pledge is shown as such; a pledge only takes payments made after it. Migration `migration_v1.90.0.sql`. See §59. |
 | 1.89.0 | **Personal access rules; written resolutions collect their signatures.** Requested 13 Nov 2026: the Admin can limit one person's actions or permissions whatever their roles. `user_access_rules` (kinds PERMISSION_REMOVE, PERMISSION_ADD, ACTION_BLOCK, APPROVAL_LIMIT by amount per currency and/or accounts, AREA_HIDE; reason, From / Until). Applied in `authenticate()` (permissions, hidden areas), at every approval checkpoint (`approvalGuard` + release, held entries, reversals, FX, tax, share capital, savings confirmations) and at every signing point. Members › Access limits / Personal limits; My Profile › My access. Also: a written resolution saved to Documents follows its signing and collects the Company Secretary's signature (reported 16 Nov 2026). Migration `migration_v1.89.0.sql`. See §58. |

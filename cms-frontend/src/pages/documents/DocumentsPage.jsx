@@ -44,6 +44,7 @@ import { useNewParam } from '../../hooks/useNewParam'; // v1.71.0 — "+ New" me
 import { DocumentTransactionsBlock, LinkCount } from '../../components/documents/TransactionDocuments';
 import { renderGovernanceDocument } from '../../utils/governanceTemplates'; // v1.79.0 — statutory meeting documents
 import { viewFile } from '../../utils/documentViewer'; // v1.81.0
+import { withDocIdentity } from '../../utils/docIdentity'; // v1.92.0 — codes and QR code on the document
 import { LibraryHome, CategoryTiles, categoryChain } from './DocumentLibrary'; // v1.81.0 — category tiles
 
 // Renderers for SYSTEM_GENERATED documents — same client-side template
@@ -174,7 +175,9 @@ const openDocument = async (doc, { forceDownload }) => {
                 // Best-effort — a stamp-lookup failure shouldn't block preview/download
             }
         }
-        const html = renderer(templateData);
+        // v1.92.0 — the document's own number and Document ID go into the
+        // letterhead, down the margin and into the QR code.
+        const html = withDocIdentity({ reference: doc.reference_code, publicId: doc.public_id }, () => renderer(templateData));
         if (forceDownload) {
             printDocument(html, payload.title || doc.title);
         } else {
@@ -722,7 +725,7 @@ const MyDocuments = () => {
             setError('This document type can\'t be reconstructed for preview.');
             return;
         }
-        const html = renderer(doc.template_data);
+        const html = withDocIdentity({ reference: doc.reference_code, publicId: doc.public_id }, () => renderer(doc.template_data));
         if (forceDownload) printDocument(html, doc.title);
         else previewDocument(html, doc.title);
     };
@@ -820,7 +823,7 @@ const ShareholdingReceipts = () => {
     useEffect(() => { load(); }, [load]);
 
     const handlePreview = (doc, forceDownload) => {
-        const html = sharePurchaseReceiptTemplate(doc.template_data || {});
+        const html = withDocIdentity({ reference: doc.reference_code, publicId: doc.public_id }, () => sharePurchaseReceiptTemplate(doc.template_data || {}));
         if (forceDownload) printDocument(html, doc.title);
         else previewDocument(html, doc.title);
     };

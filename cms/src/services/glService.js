@@ -380,6 +380,7 @@ const getTransactionLedgerLines = async ({ accountId, fromDate, toDate, basis = 
             description:   t.description,
             referenceCode: t.reference_code,
             categoryTrail: t.category_trail,
+            categoryId:    t.category_id, // v1.91.0 — the URA return groups expenses by category
             sourceType:    'TRANSACTION',
             sourceId:      t.id,
             investmentId,
@@ -429,6 +430,7 @@ const getTransactionLedgerLines = async ({ accountId, fromDate, toDate, basis = 
             description:   t.description,
             referenceCode: t.reference_code,
             categoryTrail: t.category_trail,
+            categoryId:    t.category_id, // v1.91.0 — the URA return groups expenses by category
             sourceType:    'TRANSACTION',
             sourceId:      t.id,
             investmentId,

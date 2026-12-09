@@ -208,6 +208,7 @@ export const GENERAL_CHAPTERS = [
                 heading: 'The Public ID',
                 text: [
                     'Next to the reference, every record also gets a short random Public ID of 10 letters and numbers (for example K7MQ2XRA9P). It is printed on receipts and certificates and can be typed into Search. Unlike the reference it does not reveal how many records exist, so it is the one to quote outside the company.',
+                    'Every printed document carries its codes in the style of a German business letter: top right Our reference, Document No. and Document ID (the Public ID) with the date and a QR code, and the same codes down the left margin of every page with a small QR code. Scanning the QR code, or typing the code into Search, opens the record in the system — for people allowed to see it.',
                 ],
             },
             {

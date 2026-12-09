@@ -178,10 +178,10 @@ const getWorksheet = asyncHandler(async (req, res) => {
 });
 
 const updateYearOptions = asyncHandler(async (req, res) => {
-    const { include_pre_incorporation, fx_revaluation_taxable, notes } = req.body;
+    const { include_pre_incorporation, fx_revaluation_taxable, startup_cost_spread, notes } = req.body;
     await withTransaction(client => tax.updateYearOptions(client, {
         taxYearId: id(req), includePreIncorporation: include_pre_incorporation, fxRevaluationTaxable: fx_revaluation_taxable,
-        notes, userId: req.user.id,
+        startupCostSpread: startup_cost_spread, notes, userId: req.user.id,
     }));
     sendSuccess(res, null, 'Options saved');
 });
@@ -236,13 +236,44 @@ const fileYear = asyncHandler(async (req, res) => {
 // ============================================================
 const filing = require('../services/taxFilingService');
 const kindOf = (req) => String(req.query.kind || 'FINAL').toUpperCase();
+// v1.91.0 — the FINAL return follows URA's own Excel return line by line
+// (uraReturnService); the PROVISIONAL one stays as before.
+const ura = require('../services/uraReturnService');
+const uraRender = require('../services/uraReturnRender');
+const rolesOf = (req) => (req.user.roles || []).map(r => (typeof r === 'string' ? r : r.name));
+// A person in Section D without a TIN is reminded (at most once a week).
+const remindTins = (req, ret) => {
+    if (!ret.sectionD || !ret.sectionD.missingTins.length) return;
+    ura.remindMissingTins({ yearId: id(req), people: ret.sectionD.missingTins, userId: req.user.id })
+        .catch(e => console.error('TIN reminders failed:', e.message)); // eslint-disable-line no-console
+};
+const buildUra = async (req) => {
+    const ret = await ura.build(id(req));
+    remindTins(req, ret);
+    return ret;
+};
 const getFilingWorksheet = asyncHandler(async (req, res) => {
+    if (kindOf(req) === 'FINAL') {
+        const ret = await buildUra(req);
+        return sendSuccess(res, { kind: 'FINAL', ura: { ...ret, display: uraRender.displaySections(ret) }, header: { ...ret.header, kind: 'FINAL' }, warnings: ret.warnings });
+    }
     sendSuccess(res, await filing.build(id(req), kindOf(req)));
 });
 const safe = (s) => String(s || '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '');
 const downloadFilingPdf = asyncHandler(async (req, res) => {
-    const ws = await filing.build(id(req), kindOf(req));
     const { renderHtmlToPdfBuffer } = require('../services/pdfService');
+    if (kindOf(req) === 'FINAL') {
+        const ret = await buildUra(req);
+        const pdf = await renderHtmlToPdfBuffer(uraRender.renderHtml(ret), {
+            displayHeaderFooter: true, headerTemplate: '<div></div>',
+            footerTemplate: `<div style="font-family:Arial;font-size:7.5px;color:#64748b;width:100%;padding:0 14mm;display:flex;justify-content:space-between"><span>DT-2002 return worksheet — ${ret.header.year_label}</span><span>Page <span class="pageNumber"></span> of <span class="totalPages"></span></span></div>`,
+            margin: { top: '12mm', bottom: '15mm', left: '12mm', right: '12mm' },
+        });
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `attachment; filename="DT-2002_Return_${safe(ret.header.year_label)}_${safe(ret.header.company)}.pdf"`);
+        return res.send(Buffer.from(pdf));
+    }
+    const ws = await filing.build(id(req), kindOf(req));
     const pdf = await renderHtmlToPdfBuffer(filing.renderHtml(ws), {
         displayHeaderFooter: true, headerTemplate: '<div></div>',
         footerTemplate: `<div style="font-family:Arial;font-size:7.5px;color:#64748b;width:100%;padding:0 15mm;display:flex;justify-content:space-between"><span>${ws.header.form.replace(/</g, '')} — ${ws.header.year_label}</span><span>Page <span class="pageNumber"></span> of <span class="totalPages"></span></span></div>`,
@@ -253,6 +284,13 @@ const downloadFilingPdf = asyncHandler(async (req, res) => {
     res.send(Buffer.from(pdf));
 });
 const downloadFilingXlsx = asyncHandler(async (req, res) => {
+    if (kindOf(req) === 'FINAL') {
+        const ret = await buildUra(req);
+        const wb = await uraRender.buildWorkbook(ret);
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.setHeader('Content-Disposition', `attachment; filename="DT-2002_Return_${safe(ret.header.year_label)}_${safe(ret.header.company)}.xlsx"`);
+        return res.send(Buffer.from(await wb.xlsx.writeBuffer()));
+    }
     const ws = await filing.build(id(req), kindOf(req));
     const wb = await filing.buildWorkbook(ws);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -288,6 +326,20 @@ const recordProvisionalFiling = asyncHandler(async (req, res) => {
     sendSuccess(res, r, `Provisional return for ${r.label} recorded as filed on ${r.filedOn}.`);
 });
 
+// v1.91.0 — the lines of the return each category goes on
+const getUraLines = asyncHandler(async (req, res) => {
+    sendSuccess(res, await ura.listMappings(req.query.year_id ? parseInt(req.query.year_id, 10) : null));
+});
+const saveUraLines = asyncHandler(async (req, res) => {
+    const r = await withTransaction(client => ura.saveMappings(client, { changes: req.body.changes, userId: req.user.id, roles: rolesOf(req) }));
+    sendSuccess(res, r, `${r.saved} line${r.saved === 1 ? '' : 's'} of the return saved.`);
+});
+const remindTinsNow = asyncHandler(async (req, res) => {
+    const ret = await ura.build(id(req));
+    const r = await ura.remindMissingTins({ yearId: id(req), people: ret.sectionD.missingTins, userId: req.user.id, force: true });
+    sendSuccess(res, r, r.sent ? `Reminder sent to ${r.sent} person(s).` : 'Everyone in Section D has a TIN.');
+});
+
 // ---- payments -----------------------------------------------
 const recordPayment = asyncHandler(async (req, res) => {
     const { tax_year_id, kind, instalment_no, amount, account_id, paid_date, prn, notes } = req.body;
@@ -317,4 +369,5 @@ module.exports = {
     prepareYear, returnYear, approveYear, fileYear,
     getFilingWorksheet, downloadFilingPdf, downloadFilingXlsx, uploadConfirmation, approveConfirmation, rejectConfirmation, recordProvisionalFiling, // v1.90.0
     recordPayment, getCalendar, getMyWithholdings,
+    getUraLines, saveUraLines, remindTinsNow, // v1.91.0
 };

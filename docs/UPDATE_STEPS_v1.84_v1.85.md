@@ -1,4 +1,4 @@
-# Updating to v1.84.0 + v1.85.0 + v1.85.1 + v1.85.2 + v1.86.0 + v1.86.1 + v1.86.2 + v1.87.0 + v1.87.1 + v1.88.0 + v1.89.0 + v1.90.0 + v1.90.1 — step by step
+# Updating to v1.84.0 + v1.85.0 + v1.85.1 + v1.85.2 + v1.86.0 + v1.86.1 + v1.86.2 + v1.87.0 + v1.87.1 + v1.88.0 + v1.89.0 + v1.90.0 + v1.90.1 + v1.91.0 + v1.92.0 — step by step
 
 This covers **your computer (local)** first, then **both online companies**. Do the local part first: if something goes wrong there, nothing online is affected.
 
@@ -46,6 +46,17 @@ The versions:
   - **Each contribution belongs to one capital goal.** Money given without a pledge shows as "without a pledge"; a pledge only takes money paid on or after the day it was made; the primary goal no longer counts other goals' money. A goal's new **Contributions** tab lists its contributions.
 - **v1.90.1** (no database change)
   - The tax filing worksheet (and the annual pack) no longer fail with "timeout exceeded when trying to connect"; a failed PDF / Excel download says why.
+- **v1.91.0** (database change; the backend's build command changes)
+  - **The final-return worksheet follows URA's Excel return exactly** (DT-2002, the "(2023)" sheets): the same tabs and lines in URA's words, as Preview, PDF and Excel.
+  - **Lines of the return** (Tax › Corporate tax): which line each category goes on. The Treasurer, Assistant Treasurer, Admin or a Director confirms or changes them.
+  - **Start-up costs** (spent before incorporation) are claimed at 25% a year over four years, with a note in the PDF.
+  - **TINs** come from each person's profile; shareholders show registered and actual holdings; people without a TIN are reminded.
+  - **My Profile:** changes (details, photo, signature, email choices) are saved only when you review and confirm them.
+  - **PDFs work online again** (they failed with "Something went wrong").
+- **v1.92.0** (no database change; one new frontend package)
+  - Documents no longer say "Generated: …" or "CONFIDENTIAL — For authorised members only". Instead, like a German business letter, they carry an information block (Our reference · Document No. · Document ID · Date) with a **QR code**, the codes down the left margin of every page, and fold / punch marks.
+  - Scanning the QR code (or typing the code into the search box) opens the record in the system.
+  - Every document — the meeting and resolution documents too — can be printed **for signing by hand**: blank signature lines, tick boxes for Agree / Disagree, no stamp.
 
 > Safety rules
 > - Paste the Render database URL only into your own terminal. Never paste it into a chat or a document.
@@ -67,14 +78,14 @@ In File Explorer, open `company management system\cms`, click the address bar, t
 node update_live_database.js
 ```
 - With no `--url`, it uses the database in `cms\.env` (your local one).
-- It prints the **database name** it reached, then a list of versions. Expect **1.84.0**, **1.85.0**, **1.86.0**, **1.87.0**, **1.88.0**, **1.89.0** and **1.90.0** to show as *missing* (only the ones you have not done yet).
+- It prints the **database name** it reached, then a list of versions. Expect **1.84.0**, **1.85.0**, **1.86.0**, **1.87.0**, **1.88.0**, **1.89.0**, **1.90.0** and **1.91.0** to show as *missing* (only the ones you have not done yet).
 - Write down the database name.
 
 ### A4. Apply the missing updates
 ```
 node update_live_database.js --apply --confirm=<the database name from A3>
 ```
-It should end with **"Database is now at 1.90.1."** Running it again only says "up to date".
+It should end with **"Database is now at 1.92.0."** Running it again only says "up to date".
 
 #### A4a. If it stops with "must be owner of table …" (local only)
 **Why:** some tables or functions in your local database were created by the PostgreSQL administrator account (`postgres`), for example when a file was run in pgAdmin. The system connects as the user in `cms\.env` (`DB_USER`), and PostgreSQL only lets a table's owner change it. Nothing was saved by the failed step.
@@ -95,7 +106,7 @@ It should end with **"Database is now at 1.90.1."** Running it again only says "
    ```
    node update_live_database.js --apply --confirm=<the database name from A3>
    ```
-   It carries on from where it stopped, and must end with "Database is now at 1.90.1."
+   It carries on from where it stopped, and must end with "Database is now at 1.92.0."
 
 If your administrator account is not called `postgres`, add `--admin=<its name>` to both commands. The online (Render) databases do not need this step.
 
@@ -149,7 +160,12 @@ node update_live_database.js --script backfill_v1.85.1_receipt_signatories.js
    ```
    npm install
    ```
-   This also fixes the earlier "Can't resolve 'pdfjs-dist…'" error.
+   This also fixes the earlier "Can't resolve 'pdfjs-dist…'" error, and adds `qrcode` (v1.92.0), which draws the QR codes on documents.
+3. Back in the `cms` terminal, once (v1.91.0):
+   ```
+   npx puppeteer browsers install chrome
+   ```
+   This puts the Chrome that makes PDFs into `cms\.cache\puppeteer`. It is the same step Render now does when it builds the backend.
 
 ### A8. Start everything again
 Start the backend and frontend the way you normally do (for example `npm run dev` in `cms` and `npm start` in `cms-frontend`).
@@ -219,6 +235,18 @@ Start the backend and frontend the way you normally do (for example `npm run dev
     - **Record contribution** now has a *Capital goal* choice. Record a small one for a secondary goal: it appears only on that goal.
     - Open a month of a goal (**Member by member**), and on someone else's unpaid pledge click **Pardon…**, give a reason, tick or leave *waive the penalties*. The pledge shows *Pardoned* and is no longer in "Still owed"; the member gets a notification.
 
+19. **v1.91.0 checks:**
+    - **Tax › Corporate tax › a year › Lines of the return › Show categories and their lines**: every income and expense category with its line (badge *Suggested*, *Confirmed*, *From its parent*, *Always this line* or *Start-up costs*). Change one, click **Save**; or **Confirm all … suggested lines as shown**. As the Secretary (or any other role) the lines can be seen but not changed.
+    - **Filing worksheet (DT-2002) › Final return (after the year) › Preview**: tabs Sec B–C, D, E, F, H, SCH 1, SCH 2–3. Sec F's total (11) equals the profit before tax; there is no warning about the balance sheet. **Sec D** lists the Directors, the Secretary and shareholders with 10% or more, with TIN and *registered* / *actual* holding; anyone without a TIN shows *missing* — **Remind them now** sends them a notification.
+    - Download **PDF** and **Excel**. The PDF follows URA's tabs; for the first year it has the start-up note. In Excel, change a figure in Sec F: the totals follow.
+    - First year only, **Options**: *Treat the expenses before incorporation as start-up costs* is ticked; the computation shows the add-back and 25% deducted.
+    - **My Profile › Personal details**: nothing can be typed until **Edit details**; change the phone, **Review changes** shows old and new, **Confirm and save**. Try leaving with an unsaved change: it asks first. **Signature**: drawing shows **Save this signature** / **Discard**. **Email notifications**: a change shows "changed — not saved" until **Save my choices**.
+20. **v1.92.0 checks:**
+    - **Documents** › open any saved document (for example a share purchase receipt or a meeting document) › **Preview**. Top right: *Our reference*, *Document No.*, *Document ID*, *Date* and a QR code; no "Generated" line. Down the left margin: the same codes with a small QR code. At the bottom: no "CONFIDENTIAL" line.
+    - Above the page, click **For signing by hand**: the signatures, their dates and codes become blank lines (empty boxes in tables), the stamp is gone. On a written resolution the Decision column shows ☐ Agree ☐ Disagree. **Download PDF**: the file name ends in "- for signing by hand". **Electronic copy** goes back.
+    - **Office › Meetings** › a meeting › any document › **Preview**: the same two choices.
+    - Scan the QR code with a phone (local: only on this computer, since the address is `localhost`), or type the Document ID from the margin into the search box at the top: it shows under **Code on a document**; click it and the document opens.
+
 If all of that works, go online.
 
 ---
@@ -241,7 +269,7 @@ Use that URL in place of `"…"` below. Keep the quotes.
 node update_live_database.js --url "…"
 node update_live_database.js --url "…" --apply --confirm=<database name it printed>
 ```
-It must end with "Database is now at 1.90.1."
+It must end with "Database is now at 1.92.0."
 
 ### B4. Fixed rate (only if that company still shows the yellow banner)
 ```
@@ -278,18 +306,25 @@ Use the **other** database's URL.
 With **GitHub Desktop**:
 1. Open the repository.
 2. Check the list of changed files.
-3. Write the summary `v1.90.1 — tax filing worksheet: no more database connection timeouts`.
+3. Write the summary `v1.91.0 + v1.92.0 — URA return line by line, profile saved on purpose, PDFs online; codes and QR codes on documents, printing for signing by hand` (one commit for both, since neither is committed yet; if you already committed v1.91.0, use only the v1.92.0 part).
 4. Click **Commit to main**, then **Push origin**.
 
 Or in a terminal at the project folder:
 ```
 git add -A
-git commit -m "v1.90.1 — tax filing worksheet: no more database connection timeouts"
+git commit -m "v1.91.0 + v1.92.0 — URA return line by line, profile saved on purpose, PDFs online; codes and QR codes on documents, printing for signing by hand"
 git push
 ```
 
 ### C2. Wait for Render
-Every service (both backends and both frontends) redeploys by itself. Wait until each one shows **Live** in the Render dashboard. The version shown at the bottom of the menu becomes **1.90.1**.
+Every service (both backends and both frontends) redeploys by itself. Wait until each one shows **Live** in the Render dashboard. The version shown at the bottom of the menu becomes **1.92.0**.
+
+### C3. Check each backend's Build Command (v1.91.0)
+In the Render dashboard, open each **backend** (company 1 and company 2) › **Settings › Build Command**. It must read:
+```
+npm install && npx puppeteer browsers install chrome
+```
+If it still says only `npm install`, paste the line above, **Save**, then **Manual Deploy › Deploy latest commit**. In the deploy log you should see Chrome being downloaded. Then try a PDF (for example Tax › Filing worksheet › PDF). If a PDF still fails, the message now says why — copy that message (not any URL) to me, together with the last lines of the backend's **Logs**.
 
 ## Part D — In each online company
 1. **Share capital › Registered (URSB) › Issue certificates for registered shares**, once.
@@ -314,7 +349,12 @@ Every service (both backends and both frontends) redeploys by itself. Wait until
 10. **v1.90.0:**
     1. **Capital goals:** open each goal's **Contributions** tab. Past contributions were put in their goal automatically; move any that belong elsewhere (Treasurer or Assistant Treasurer), and add the ones listed under *Contributions in no goal*.
     2. **Months:** the Treasurer closes the months that are finished, oldest first (Reports › General Ledger › Months). Do it at a quiet time — after closing, nothing dated in those months can be changed without an Admin reopening them.
-11. **Settings › Maintenance:** turn it off.
+11. **v1.91.0:**
+    1. **Tax › Corporate tax › FY2025/26 › Lines of the return:** a Treasurer, Assistant Treasurer, Admin or Director goes through the lines and confirms or changes them (the worksheet warns until every line is confirmed).
+    2. The FY2025/26 computation now claims the start-up costs at 25% a year, which changes the chargeable income. If that year is already **Prepared**, a Director clicks **Send back**, and the Treasurer prepares it again so the approved figures include the change.
+    3. Everyone named on the worksheet's **Sec D** as *missing* adds their TIN under **My Profile › Personal details** (they are reminded automatically).
+12. **v1.92.0:** open one document online, scan its QR code with a phone and check that it opens that company's own system at the right record. Tell the members: to sign on paper, open the document, choose **For signing by hand**, print and sign; keep the signed paper (or a scan of it) with the company's records — the codes in its margin match it to the record in the system.
+13. **Settings › Maintenance:** turn it off.
 
 ## Part E — Afterwards, with URSB
 1. For every allotment marked **"Rate correction"**, file the return of allotment with URSB.

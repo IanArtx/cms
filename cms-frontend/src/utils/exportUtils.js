@@ -10,6 +10,7 @@
 // ============================================================
 
 import { viewHtml } from './documentViewer'; // v1.81.0 — in-app viewer (phones and tablets too)
+import { identityFor, qrSvg, findUrl, withDocIdentity } from './docIdentity'; // v1.92.0 — codes and QR code on every document
 
 // These start from env vars / the static logo file as a fallback, but
 // are meant to be overwritten at runtime by setBranding() once the app
@@ -356,10 +357,53 @@ const getBaseStyles = () => `
         white-space: nowrap;
     }
 
+    /* v1.92.0 — IDENTIFICATION, in the style of a German business letter
+       (DIN 5008): an information block with the codes top right, a QR
+       code that opens the record in the system, the codes down the left
+       margin of every page, and fold / punch marks on the left edge.
+       Replaces the old "Generated: … at …" lines. */
+    .page { position: relative; padding-left: 72px; }
+    .letterhead { gap: 24px; }
+    .letterhead-left { flex: 1 1 auto; min-width: 0; }
+    .letterhead-right { flex: 0 0 auto; }
+    .info-block { display: flex; align-items: flex-start; justify-content: flex-end; gap: 10px; margin-top: 6px; }
+    .info-rows { display: grid; grid-template-columns: auto auto; column-gap: 10px; row-gap: 2px; text-align: left; }
+    .info-rows .k { font-size: 8px; color: #6b7280; text-transform: uppercase; letter-spacing: 0.5px; padding-top: 2px; white-space: nowrap; }
+    .info-rows .v { font-size: 10.5px; color: #111827; font-family: 'Courier New', monospace; font-weight: 700; white-space: nowrap; }
+    .info-rows .v.plain { font-family: Arial, sans-serif; font-weight: 600; }
+    .info-block .qr { flex-shrink: 0; display: block; }
+    .id-strip { position: absolute; left: 6px; top: 40px; height: 250mm; width: 50px;
+        display: flex; flex-direction: column; align-items: center; justify-content: space-between; }
+    .id-strip-text { writing-mode: vertical-rl; transform: rotate(180deg); font-family: 'Courier New', monospace;
+        font-size: 8px; letter-spacing: 0.6px; color: #4b5563; white-space: nowrap; overflow: hidden; max-height: 210mm; }
+    .id-strip .qr { display: block; }
+    .fold { position: absolute; left: 0; width: 12px; border-top: 0.6px solid #9ca3af; height: 0; }
+    .fold.f1 { top: 105mm; }
+    .fold.punch { top: 148.5mm; width: 18px; }
+    .fold.f2 { top: 210mm; }
+
+    /* v1.92.0 — electronic signatures and what belongs only to the
+       electronic copy. "For signing by hand" (in the document viewer)
+       replaces every .esig with a blank line, removes stamps and
+       .esig-only notes, and shows .hand-only text. */
+    .hand-only { display: none; }
+    body.hand-signing .hand-only { display: block; }
+    body.hand-signing span.hand-only { display: inline; }
+    .choice { display: inline-flex; align-items: center; gap: 5px; margin-right: 12px; white-space: nowrap; }
+    .choice .tick { display: inline-block; width: 11px; height: 11px; border: 1.2px solid #111; border-radius: 1px; }
+    .sign-box { display: inline-block; min-width: 150px; height: 30px; border-bottom: 1px solid #111; vertical-align: bottom; }
+
     @media print {
         body { padding: 0; }
-        .page { padding: 20px; }
+        .page { padding: 20px 20px 20px 18mm; }
         .no-print { display: none !important; }
+        /* on paper the codes and marks repeat on every page */
+        .id-strip { position: fixed; left: 0; top: 0; bottom: 0; height: auto; width: 13mm; justify-content: space-between; }
+        .fold { position: fixed; left: 0; width: 2.5mm; }
+        .fold.punch { width: 4mm; }
+        .fold.f1 { top: 93mm; }
+        .fold.punch { top: 136.5mm; }
+        .fold.f2 { top: 198mm; }
     }
 
     /* v1.79.0 — every printed page carries the company name and
@@ -367,7 +411,7 @@ const getBaseStyles = () => `
        document can always be put back in order. */
     @page {
         size: A4;
-        margin: 12mm 10mm 16mm 10mm;
+        margin: 12mm 10mm 16mm 6mm;
         @bottom-left {
             content: "${escCss(COMPANY_NAME)}${STATUTORY.registration_number ? ` · Reg. No. ${escCss(STATUTORY.registration_number)}` : ''}";
             font-family: Arial, sans-serif; font-size: 8px; color: #6b7280;
@@ -441,9 +485,32 @@ const fmt = {
 // below) to keep the page from feeling cluttered with the same
 // code printed three or four times.
 // ============================================================
+// v1.92.0 — no "Generated: …" any more. The right side is an information
+// block (Our reference · Document No. · Document ID · Date) with a QR code
+// that opens the record in the system; the same codes run down the left
+// margin of every page (see docIdentity.js).
+const isCode = (v) => /^[A-Z0-9][A-Z0-9-]{3,99}$/.test(String(v || '')) && /[-0-9]/.test(String(v || ''));
+const plainText = (v) => String(v || '').replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 const letterhead = (docType, reference, date) => {
     const st = statutoryLines();
+    const id = identityFor(isCode(reference) ? reference : '');
+    const otherRef = !isCode(reference) && reference ? reference : '';
+    const rows = [
+        ['Our reference', id.reference],
+        ['Document No.', id.documentNo],
+        ['Document ID', id.publicId],
+    ].filter(([, v]) => v);
+    const qr = id.qrCode ? qrSvg(findUrl(id.qrCode), '19mm') : '';
+    const stripText = [
+        COMPANY_NAME,
+        plainText(docType),
+        id.reference && `Ref. ${id.reference}`,
+        id.documentNo && `Doc. ${id.documentNo}`,
+        id.publicId && `ID ${id.publicId}`,
+    ].filter(Boolean).join('  ·  ');
     return `
+    <span class="fold f1"></span><span class="fold punch"></span><span class="fold f2"></span>
+    <div class="id-strip"><div class="id-strip-text">${escHtml(stripText)}</div>${id.qrCode ? qrSvg(findUrl(id.qrCode), '13mm') : ''}</div>
     <div class="letterhead">
         <div class="letterhead-left">
             <img class="company-logo" src="${COMPANY_LOGO_URL}" alt=""
@@ -456,8 +523,14 @@ const letterhead = (docType, reference, date) => {
         </div>
         <div class="letterhead-right">
             <div class="doc-type">${docType}</div>
-            <div class="doc-ref">${reference || ''}</div>
-            <div class="doc-date">Generated: ${fmt.date(date || new Date())}</div>
+            ${otherRef ? `<div class="doc-ref">${otherRef}</div>` : ''}
+            <div class="info-block">
+                <div class="info-rows">
+                    ${rows.map(([k, v]) => `<div class="k">${k}</div><div class="v">${escHtml(v)}</div>`).join('')}
+                    <div class="k">Date</div><div class="v plain">${fmt.date(date || new Date())}</div>
+                </div>
+                ${qr}
+            </div>
         </div>
     </div>
 `;
@@ -470,13 +543,13 @@ const letterhead = (docType, reference, date) => {
 // timestamp, so the page identifies itself without echoing the
 // same code a third or fourth time.
 // ============================================================
-const footer = () => `
-    <div class="footer">
-        <span>${COMPANY_NAME}</span>
-        <span>Generated: ${new Date().toLocaleDateString('en-GB')} at ${new Date().toLocaleTimeString('en-GB')}</span>
-    </div>
-    <div class="confidential">CONFIDENTIAL — For authorised members only</div>
-`;
+// v1.92.0 — no "Generated: … at …" line and no "CONFIDENTIAL — For
+// authorised members only" line any more (requested 9 Dec 2026): the codes
+// in the letterhead and down the margin identify the document; company and
+// page numbers are in the bottom margin of every printed page. (A
+// confidentiality line that depends on who downloads the document is
+// planned for a later version.)
+const footer = () => '';
 
 // ============================================================
 // STAMP OVERLAY (v1.24.0, Section 4.30)
@@ -540,6 +613,12 @@ const personName = (data, key) => data[`${key}_name`] || data[key] || '';
 //            signed before each position had its own slot.
 //   showDate false on statutory documents — they carry one "Dated this
 //            … day of …" line instead of a date under each signature.
+// v1.92.0 — every electronic signature (and the date it was applied) is
+// wrapped in .esig, so "For signing by hand" can put the blank line back.
+// `blank` is what replaces it: a line of underscores, or '__box__' for an
+// empty space to sign in (a table cell).
+const SIGN_LINE = '_______________';
+const esig = (inner, blank = SIGN_LINE) => `<span class="esig" data-blank="${blank}">${inner}</span>`;
 const signatureBlock = (data, label, name, positionTitle, opts = {}) => {
     const sigs = data.signatures || [];
     let slot = sigs.find(s => s.role_name === positionTitle && (!opts.userId || !s.required_user_id || s.required_user_id === opts.userId));
@@ -548,9 +627,9 @@ const signatureBlock = (data, label, name, positionTitle, opts = {}) => {
     }
     const signed = slot?.status === 'SIGNED';
     const signatureLine = signed && slot.signature_url
-        ? `<img src="${resolveUploadUrl(slot.signature_url)}" alt="Signature" style="height:32px;display:block;margin-top:2px;" />`
-        : '_______________';
-    const dateLine = signed && slot.signed_at ? fmt.date(slot.signed_at) : '_______________';
+        ? esig(`<img src="${resolveUploadUrl(slot.signature_url)}" alt="Signature" style="height:32px;display:block;margin-top:2px;" />`)
+        : SIGN_LINE;
+    const dateLine = signed && slot.signed_at ? esig(fmt.date(slot.signed_at)) : SIGN_LINE;
     return `
         <div class="signature-block">
             ${label}: ${name || '_______________'}<br>
@@ -625,9 +704,9 @@ const partiesSignatureSection = (parties = []) => {
             ${p.action}: <strong>${escapeText(p.name)}</strong><br>
             Position: ${escapeText(p.position || '—')}<br>
             Signature: ${p.signature_url
-                ? `<img src="${resolveUploadUrl(p.signature_url)}" alt="Signature" style="height:32px;display:block;margin-top:2px;" />`
+                ? esig(`<img src="${resolveUploadUrl(p.signature_url)}" alt="Signature" style="height:32px;display:block;margin-top:2px;" />`)
                 : '_______________'}<br>
-            Date: ${p.at ? fmt.date(p.at) : '_______________'}
+            Date: ${p.at ? (p.signature_url ? esig(fmt.date(p.at)) : fmt.date(p.at)) : '_______________'}
         </div>`).join('')}
     </div>`;
 };
@@ -2152,9 +2231,9 @@ export const sharePurchaseReceiptTemplate = (data) => {
         <div class="signature-block">
             Recorded by: ${data.treasurer_name || '_______________'}<br>
             Signature: ${data.treasurer_signature_url
-                ? `<img src="${resolveUploadUrl(data.treasurer_signature_url)}" alt="Signature" style="height:32px;display:block;margin-top:2px;" />`
+                ? esig(`<img src="${resolveUploadUrl(data.treasurer_signature_url)}" alt="Signature" style="height:32px;display:block;margin-top:2px;" />`)
                 : '_______________'}<br>
-            Date: ${data.signed_at ? fmt.date(data.signed_at) : '_______________'}
+            Date: ${data.signed_at ? (data.treasurer_signature_url ? esig(fmt.date(data.signed_at)) : fmt.date(data.signed_at)) : '_______________'}
         </div>
     </div>`}
 
@@ -2283,8 +2362,8 @@ export const shareCapitalNoticeTemplate = (data) => {
     </div>
 
     <p style="margin-top:24px; font-size:9.5px; color:#9ca3af; text-align:center; line-height:1.5;">
-        This notice is issued to all shareholders for information and record. It was generated automatically when the change
-        was approved and is kept in Documents for future reference.
+        This notice is issued to all shareholders for information and record. It was issued when the change
+        was approved and is kept in the Company's records under the reference shown.
     </p>
 
     ${footer()}
@@ -2939,7 +3018,7 @@ export const shareCertificateTemplate = (data) => {
                 ? data.signatures.map(sig => `
                     <div class="signature-block">
                         ${sig.status === 'SIGNED' && sig.signature_url
-                            ? `<img src="${resolveUploadUrl(sig.signature_url)}" alt="Signature" style="height:32px;display:block;margin:0 auto 4px;" />`
+                            ? esig(`<img src="${resolveUploadUrl(sig.signature_url)}" alt="Signature" style="height:32px;display:block;margin:0 auto 4px;" />`, '__box__')
                             : ''}
                         ${sig.role_name}
                         ${sig.signer_name ? `<br><span style="font-size:10px;">${sig.signer_name}</span>` : ''}
@@ -3104,7 +3183,7 @@ export const userManualTemplate = ({
         <div class="t">User Manual</div>
         <div class="s">How to find your way around the company management system, and how to use every page — step by step.</div>
         <div class="a">${e(audience)}</div>
-        <div class="d">Edition ${e(edition)} · ${fmt.date(new Date())}<br/>CONFIDENTIAL — for authorised members only</div>
+        <div class="d">Edition ${e(edition)} · ${fmt.date(new Date())}</div>
     </div>
 
     ${letterhead('User Manual', complete ? 'Complete' : 'For my role', new Date())}
@@ -3550,7 +3629,7 @@ export const serviceFeeAgreementTemplate = (agreement, payments = [], amendments
 // ============================================================
 export const docKit = {
     getBaseStyles, letterhead, footer, signatureBlock, stampOverlay, personName, fmt,
-    resolveUploadUrl, statutoryLines,
+    resolveUploadUrl, statutoryLines, esig, withDocIdentity,
     colors: () => ({ primary: PRIMARY_COLOR, accent: ACCENT_COLOR }),
     companyName: () => COMPANY_NAME,
 };

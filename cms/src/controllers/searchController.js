@@ -10,6 +10,17 @@
 const { query } = require('../config/database');
 const { asyncHandler, createError } = require('../utils/errors');
 const { sendSuccess } = require('../utils/response');
+const referenceLookup = require('../services/referenceLookupService'); // v1.92.0
+
+// v1.92.0 — what a code may show about its record to this person: the
+// kind of record and where it is opened, always; its title only when the
+// person may see that kind of record anyway.
+const LABEL_PERMISSION = { documents: 'DOCUMENT_VIEW', transactions: 'FINANCE_VIEW_ALL', investments: 'INVESTMENT_VIEW' };
+const forViewer = (hit, perms) => {
+    if (!hit) return null;
+    const need = LABEL_PERMISSION[hit.table];
+    return { ...hit, label: need && !perms.includes(need) ? null : hit.label };
+};
 
 // ============================================================
 // GLOBAL SEARCH
@@ -27,7 +38,21 @@ const globalSearch = asyncHandler(async (req, res) => {
     const perms = req.user.permissions || [];
     const has = (p) => perms.includes(p);
 
-    const results = { members: [], transactions: [], documents: [], investments: [], events: [] };
+    const results = { references: [], members: [], transactions: [], documents: [], investments: [], events: [] };
+
+    // v1.92.0 — a reference code or Document ID typed (or scanned) exactly:
+    // the record it belongs to, first.
+    if (referenceLookup.looksLikeCode(q)) {
+        const hit = forViewer(await referenceLookup.resolve(q), perms);
+        if (hit) {
+            results.references.push({
+                type: 'reference', id: `${hit.table || 'ref'}-${hit.record_id || hit.reference_code}`,
+                label: `${hit.kind} ${hit.reference_code}`,
+                subtitle: [hit.label, hit.public_id ? `Document ID ${hit.public_id}` : null].filter(Boolean).join(' · '),
+                link: hit.link,
+            });
+        }
+    }
 
     // Members — basic directory info, open to any authenticated user
     const membersResult = await query(`
@@ -127,4 +152,18 @@ const globalSearch = asyncHandler(async (req, res) => {
     sendSuccess(res, results);
 });
 
-module.exports = { globalSearch };
+// ============================================================
+// RESOLVE ONE CODE (v1.92.0)
+// GET /api/search/resolve?code=...
+// The QR code on a printed document opens <app>/find/<code>; that page
+// asks here what the code belongs to and then opens it.
+// ============================================================
+const resolveCode = asyncHandler(async (req, res) => {
+    const code = String(req.query.code || '').trim();
+    if (!referenceLookup.looksLikeCode(code)) throw createError.badRequest('That is not a reference code or Document ID.');
+    const hit = forViewer(await referenceLookup.resolve(code), req.user.permissions || []);
+    if (!hit) throw createError.notFound(`No record in this company has the code ${code}.`);
+    sendSuccess(res, hit);
+});
+
+module.exports = { globalSearch, resolveCode };

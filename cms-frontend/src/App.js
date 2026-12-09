@@ -70,6 +70,7 @@ import ServiceFeeAgreementDetailPage from './pages/serviceFees/ServiceFeeAgreeme
 import AuditManagementPage from './pages/audit/AuditManagementPage';
 import AuditorPortalPage from './pages/audit/AuditorPortalPage';
 import AuditReviewPage from './pages/audit/AuditReviewPage';
+import FindPage from './pages/find/FindPage'; // v1.92.0 — the QR code on a printed document opens /find/<code>
 import MaintenanceGate from './components/maintenance/MaintenanceGate'; // v1.74.0
 
 const queryClient = new QueryClient({
@@ -178,6 +179,7 @@ function App() {
                             <Route path="meetings/resolutions" element={<Navigate to="/meetings?tab=resolutions" replace />} />
                             <Route path="meetings/resolutions/:rid" element={<ResolutionDetailPage />} />
                             <Route path="meetings/:id" element={<MeetingDetailPage />} />
+                            <Route path="find/:code" element={<FindPage />} />
                             <Route path="documents/generate" element={<GenerateDocumentPage />} />
                             <Route path="documents" element={<DocumentsPage />} />
                             <Route path="drafts" element={<DraftsPage />} />

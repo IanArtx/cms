@@ -24,4 +24,14 @@ router.get('/',
     searchController.globalSearch
 );
 
+// ============================================================
+// RESOLVE A CODE FROM A PRINTED DOCUMENT (v1.92.0)
+// GET /api/search/resolve?code=<reference code or Document ID>
+// ============================================================
+router.get('/resolve',
+    [ query('code').isString().isLength({ min: 4, max: 100 }).withMessage('Give a reference code or Document ID') ],
+    validateRequest,
+    searchController.resolveCode
+);
+
 module.exports = router;

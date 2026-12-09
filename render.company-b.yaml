@@ -72,7 +72,10 @@ services:
     # after 15 minutes of no traffic, which would silently stop
     # the nightly/monthly scheduled jobs (interest accrual,
     # overdue checks, monthly reports) from ever running.
-    buildCommand: npm install
+    # v1.91.0 — also download the headless Chrome that makes PDFs into
+    # cms/.cache/puppeteer (see cms/.puppeteerrc.cjs). Without it every
+    # PDF failed online ("Something went wrong") while Excel worked.
+    buildCommand: npm install && npx puppeteer browsers install chrome
     # FRONTEND_URL is the site's real, public-facing address — used both
     # by the CORS check (server.js) AND by password-reset/verify-email
     # links (authService.js), so it should be whatever address members
@@ -234,7 +237,7 @@ services:
       # Keep this in sync with render.yaml's copy — same codebase,
       # same version, both companies.
       - key: REACT_APP_VERSION
-        value: "1.90.1"
+        value: "1.92.0"
       # Fill in after first deploy — see DEPLOYMENT_GUIDE.md
       - key: REACT_APP_COMPANY_ADDRESS
         sync: false

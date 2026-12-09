@@ -26,7 +26,7 @@
 // Backend: /api/tax (taxController / taxService).
 // ============================================================
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, Fragment } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { taxAPI, accountsAPI, documentsAPI } from '../../api/endpoints';
 import { downloadBlob } from '../../utils/exportUtils';
@@ -569,7 +569,239 @@ const Worksheet = ({ w }) => {
 //     Treasurer after filing, approved by a Director (not the uploader)
 //     — approving locks every month of the year for good.
 // ============================================================
-const FilingWorksheetCard = ({ yearId, status }) => {
+// ============================================================
+// v1.91.0 — THE URA RETURN ON SCREEN (final return)
+// The same lines as URA's Excel return, by tab; nil lines hidden unless
+// asked for. The PDF and Excel have every line.
+// ============================================================
+const URA_TABS = [
+    { key: 'BC', label: 'Sec B-C' }, { key: 'D', label: 'Sec D' }, { key: 'E', label: 'Sec E' }, { key: 'F', label: 'Sec F' },
+    { key: 'H', label: 'Sec H' }, { key: 'S1', label: 'SCH 1' }, { key: 'S2', label: 'SCH 2-3' },
+];
+const UraLines = ({ rows, showNil }) => (
+    <div className="overflow-x-auto">
+        <table className="min-w-full text-sm">
+            <tbody>
+                {rows.filter(x => showNil || x.kind !== 'L' || x.amount || x.list).map((x, i) => {
+                    if (x.kind === 'H') return <tr key={i}><td colSpan={3} className="pt-3 pb-1 font-semibold text-primary-800 dark:text-primary-300">{x.label}</td></tr>;
+                    if (x.list) return (
+                        <Fragment key={i}>
+                            <tr><td colSpan={3} className="pt-2 font-medium">{x.label}</td></tr>
+                            {x.list.map((it, j) => <tr key={`${i}-${j}`}><td className="pl-4 py-0.5 text-gray-600 dark:text-gray-300">{it.name}</td><td className="text-right tabular-nums">{money(it.amount)}</td><td /></tr>)}
+                            <tr className="font-semibold border-t border-gray-200 dark:border-gray-700"><td className="py-1">{x.totalLabel || 'Total'}</td><td className="text-right tabular-nums">{money(x.amount)}</td><td /></tr>
+                        </Fragment>
+                    );
+                    const total = x.kind === 'T';
+                    return (
+                        <tr key={i} className={`${total ? 'font-semibold border-t border-gray-200 dark:border-gray-700' : ''} ${!x.amount && !total ? 'text-gray-400' : ''}`}>
+                            <td className="py-1 pr-3">{x.label}</td>
+                            <td className="py-1 text-right tabular-nums whitespace-nowrap">{x.amount ? money(x.amount) : '–'}</td>
+                            <td className="py-1 pl-3 text-xs text-gray-500 hidden md:table-cell">{x.made}</td>
+                        </tr>
+                    );
+                })}
+            </tbody>
+        </table>
+    </div>
+);
+
+const UraPreview = ({ u, yearId, canRemind }) => {
+    const [tab, setTab] = useState('F');
+    const [showNil, setShowNil] = useState(false);
+    const [notice, setNotice] = useState(null);
+    const [error, setError] = useState(null);
+    const [busy, setBusy] = useState(false);
+    const remind = async () => {
+        setBusy(true); setError(null); setNotice(null);
+        try { const r = await taxAPI.remindTins(yearId); setNotice(r.data.message); } catch (err) { setError(getErrorMessage(err)); } finally { setBusy(false); }
+    };
+    const H = u.sectionH;
+    const D = u.sectionD;
+    const tinCell = (t) => (t || <span className="text-amber-700 font-medium">missing</span>);
+    return (
+        <div className="space-y-3">
+            {u.notes.map((m, i) => <Note key={`n${i}`}>{m}</Note>)}
+            <div className="flex flex-wrap items-center gap-2">
+                {URA_TABS.map(t => (
+                    <button key={t.key} type="button" onClick={() => setTab(t.key)}
+                        className={`px-3 py-1.5 rounded-lg text-sm border ${tab === t.key ? 'border-primary-700 bg-primary-50 text-primary-800 dark:bg-primary-900/40 dark:text-primary-200' : 'border-gray-200 dark:border-gray-700'}`}>{t.label}</button>
+                ))}
+                {['E', 'F', 'S1', 'S2'].includes(tab) && (
+                    <label className="text-xs text-gray-500 flex items-center gap-1 ml-auto"><input type="checkbox" checked={showNil} onChange={e => setShowNil(e.target.checked)} />Show nil lines too</label>
+                )}
+            </div>
+            {tab === 'BC' && (
+                <Table head={['Source of Taxable Income', { label: 'Chargeable Income', right: true }, { label: 'Rate %', right: true }, { label: 'Tax Assessed', right: true }]}>
+                    {u.sectionC.map(c => (
+                        <tr key={c.code}><td className="table-cell text-sm">{c.label}</td><td className="table-cell text-sm text-right">{money(c.chargeable)}</td><td className="table-cell text-sm text-right">{c.rate}</td><td className="table-cell text-sm text-right">{money(c.assessed)}</td></tr>
+                    ))}
+                    <tr className="font-semibold"><td className="table-cell text-sm">7) Total Tax under the Income Tax Act</td><td /><td /><td className="table-cell text-sm text-right">{money(u.totalTax)}</td></tr>
+                </Table>
+            )}
+            {tab === 'D' && (
+                <div className="space-y-3">
+                    <h5 className="text-sm font-semibold">Part 2 : Particulars of Office Holders</h5>
+                    <Table head={['TIN', 'Name', 'Designation', 'Address']}>
+                        {D.officers.map(o => <tr key={o.id}><td className="table-cell text-sm">{tinCell(o.tin)}</td><td className="table-cell text-sm">{o.name}</td><td className="table-cell text-sm">{o.designation}</td><td className="table-cell text-sm">{o.address}</td></tr>)}
+                    </Table>
+                    <h5 className="text-sm font-semibold">Part 3 : Shareholders with 10% or more</h5>
+                    <Table head={['TIN', 'Name', { label: 'Registered (URSB)', right: true }, { label: 'Actual', right: true }]}>
+                        {D.holders.map(x => <tr key={x.user_id}><td className="table-cell text-sm">{tinCell(x.tin)}</td><td className="table-cell text-sm">{x.name}</td>
+                            <td className="table-cell text-sm text-right">{money(x.registered_shares)} · {x.registered_pct.toFixed(2)}%</td><td className="table-cell text-sm text-right">{money(x.actual_shares)} · {x.actual_pct.toFixed(2)}%</td></tr>)}
+                    </Table>
+                    <p className="text-xs text-gray-500">On URA's form enter the registered percentage (shares filed with URSB); the actual holding is shown for comparison.</p>
+                    {D.missingTins.length > 0 && (
+                        <Note tone="warn">
+                            No TIN on the profile of: {D.missingTins.map(m => `${m.name} (${m.as})`).join(', ')}. They are reminded automatically (at most once a week).
+                            {canRemind && <> <button className="underline" disabled={busy} onClick={remind}>Remind them now</button></>}
+                        </Note>
+                    )}
+                    {notice && <Success message={notice} onDismiss={() => setNotice(null)} />}
+                    {error && <ErrorMessage message={error} onDismiss={() => setError(null)} />}
+                </div>
+            )}
+            {tab === 'E' && <UraLines rows={u.display.E} showNil={showNil} />}
+            {tab === 'F' && <UraLines rows={u.display.F} showNil={showNil} />}
+            {tab === 'S1' && <UraLines rows={u.display.S1} showNil={showNil} />}
+            {tab === 'S2' && (
+                <div className="space-y-3">
+                    <UraLines rows={u.display.S2} showNil={showNil} />
+                    {u.startup && (
+                        <>
+                            <h5 className="text-sm font-semibold">Part 4 – Start up Cost</h5>
+                            <Table head={['Items Qualified (A)', 'Date (B)', { label: 'Cost (C)', right: true }, { label: 'WDV B/F (D)', right: true }, { label: 'Allowance (E)=C/4', right: true }, { label: 'WDV C/F (F)', right: true }]}>
+                                {u.startup.rows.map((x, i) => <tr key={i}><td className="table-cell text-sm">{x.item}</td><td className="table-cell text-sm">{formatDate(x.date)}</td><td className="table-cell text-sm text-right">{money(x.cost)}</td><td className="table-cell text-sm text-right">{money(x.wdvBf)}</td><td className="table-cell text-sm text-right">{money(x.allowance)}</td><td className="table-cell text-sm text-right">{money(x.wdvCf)}</td></tr>)}
+                            </Table>
+                        </>
+                    )}
+                </div>
+            )}
+            {tab === 'H' && (
+                <div className="space-y-2 text-sm">
+                    <Line label="1) Total Tax Liability Assessed — Income Tax" value={H.incomeTax} bold />
+                    <Line label="2) a) Provisional tax paid" value={H.totalProvisional} />
+                    <Line label="2) b) Withholding tax deducted at source" value={H.totalWht} />
+                    <Line label="2) c) Self assessment on account of business income" value={H.selfAssessedBusiness} />
+                    <Line label="2) d) Total taxes paid on account of business income" value={H.totalPaidBusiness} bold />
+                    <Line label="3) Tax payable on account of business income" value={H.payableBusiness} bold />
+                    <Line label="4) Tax claimable on account of business income" value={H.claimableBusiness} bold />
+                    <p className="text-xs text-gray-500">The PDF and Excel list each payment (bank, branch, date, payment number) and each deduction (agent's TIN, certificate number) as URA asks for them.</p>
+                </div>
+            )}
+        </div>
+    );
+};
+
+// ============================================================
+// v1.91.0 — LINES OF THE RETURN
+// Which line of URA's return each category (or ledger account) goes on.
+// Confirmed 7 Dec 2026: the Treasurer, Assistant Treasurer, Admin and
+// Directors confirm and change them. Changes are kept until "Save".
+// ============================================================
+const URA_LINE_EDITORS = ['Treasurer', 'Assistant Treasurer', 'Admin', 'Director'];
+const SOURCE_LABEL = {
+    SAVED: { text: 'Confirmed', cls: 'bg-green-50 text-green-700 border-green-200' },
+    INHERITED: { text: 'From its parent', cls: 'bg-green-50 text-green-700 border-green-200' },
+    SUGGESTED: { text: 'Suggested', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+    DEFAULT: { text: 'Suggested', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+    FIXED: { text: 'Always this line', cls: 'bg-gray-100 text-gray-600 border-gray-200' },
+    STARTUP: { text: 'Start-up costs', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
+};
+const UraLinesCard = ({ yearId, roles }) => {
+    const canEdit = roles.some(r => URA_LINE_EDITORS.includes(r));
+    const [data, setData] = useState(null);
+    const [open, setOpen] = useState(false);
+    const [edits, setEdits] = useState({});
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState(null);
+    const [notice, setNotice] = useState(null);
+    const load = useCallback(() => {
+        taxAPI.getUraLines(yearId).then(r => setData(r.data.data)).catch(err => setError(getErrorMessage(err)));
+    }, [yearId]);
+    useEffect(() => { if (open && !data) load(); }, [open, data, load]);
+    const changed = Object.keys(edits).length;
+    const save = async (list) => {
+        setBusy(true); setError(null); setNotice(null);
+        try {
+            const r = await taxAPI.saveUraLines({ changes: list });
+            setNotice(r.data.message); setEdits({}); setData(null); load();
+        } catch (err) { setError(getErrorMessage(err)); } finally { setBusy(false); }
+    };
+    const toChange = (row, e) => ({ nature: row.nature, category_id: row.category_id || undefined, gl_code: row.category_id ? undefined : row.gl_code,
+        line_code: e.line_code, other_head: e.other_head });
+    const pendingRows = data ? data.rows.filter(r => r.editable && (r.source === 'SUGGESTED' || r.source === 'DEFAULT')) : [];
+    return (
+        <div className="card space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="section-title">Lines of the return</h4>
+                <button className="btn-secondary text-sm" onClick={() => setOpen(o => !o)}>{open ? 'Close' : 'Show categories and their lines'}</button>
+            </div>
+            <p className="text-xs text-gray-500">
+                Which line of URA's return (Section F) each income and expense category goes on. Suggested lines are used until someone confirms them;
+                the worksheet warns while any are unconfirmed. A line set on a parent category applies to its sub-categories. Exchange results,
+                interest and tax penalties always go on their own lines.{!canEdit && ' The Treasurer, an Assistant Treasurer, the Admin or a Director confirms them.'}
+            </p>
+            {open && !data && !error && <LoadingSpinner size="sm" />}
+            {error && <ErrorMessage message={error} onDismiss={() => setError(null)} />}
+            {notice && <Success message={notice} onDismiss={() => setNotice(null)} />}
+            {open && data && (
+                <>
+                    {canEdit && (
+                        <div className="flex flex-wrap gap-2 items-center">
+                            {pendingRows.length > 0 && (
+                                <button className="btn-secondary text-sm" disabled={busy}
+                                    onClick={() => save(pendingRows.map(r => toChange(r, { line_code: (edits[r.key] && edits[r.key].line_code) || r.line_code, other_head: (edits[r.key] && edits[r.key].other_head) || r.other_head })))}>
+                                    Confirm all {pendingRows.length} suggested line{pendingRows.length === 1 ? '' : 's'} as shown
+                                </button>
+                            )}
+                            {changed > 0 && (
+                                <>
+                                    <button className="btn-primary text-sm" disabled={busy}
+                                        onClick={() => save(Object.entries(edits).map(([k, e]) => toChange(data.rows.find(r => r.key === k), e)))}>
+                                        Save {changed} change{changed === 1 ? '' : 's'}
+                                    </button>
+                                    <button className="btn-secondary text-sm" disabled={busy} onClick={() => setEdits({})}>Discard changes</button>
+                                </>
+                            )}
+                        </div>
+                    )}
+                    <Table head={['Category / account', { label: 'This year (UGX)', right: true }, 'Line of the return', '']} empty="Nothing recorded for this year yet.">
+                        {data.rows.map(r => {
+                            const e = edits[r.key];
+                            const lineCode = e ? e.line_code : r.line_code;
+                            const s = SOURCE_LABEL[e ? 'SAVED' : r.source] || SOURCE_LABEL.SUGGESTED;
+                            const groups = {};
+                            for (const l of data.lines[r.nature]) (groups[l.group] = groups[l.group] || []).push(l);
+                            return (
+                                <tr key={r.key} className={e ? 'bg-amber-50/50 dark:bg-amber-900/10' : ''}>
+                                    <td className="table-cell text-sm">{r.name}<span className="block text-xs text-gray-400">{r.nature === 'INCOME' ? 'Income' : 'Expense'}{r.set_by_name ? ` · set by ${r.set_by_name}` : ''}</span></td>
+                                    <td className="table-cell text-sm text-right">{money(r.amount)}</td>
+                                    <td className="table-cell text-sm">
+                                        {r.editable && canEdit ? (
+                                            <div className="space-y-1 min-w-[16rem]">
+                                                <select className="input text-sm" value={lineCode}
+                                                    onChange={ev => setEdits(p => ({ ...p, [r.key]: { line_code: ev.target.value, other_head: (p[r.key] && p[r.key].other_head) || r.other_head || '' } }))}>
+                                                    {Object.entries(groups).map(([g, ls]) => <optgroup key={g} label={g}>{ls.map(l => <option key={l.code} value={l.code}>{l.label}</option>)}</optgroup>)}
+                                                </select>
+                                                {lineCode === 'F.7' && (
+                                                    <input className="input text-sm" placeholder="Name on line 7 (head of expenditure)" value={(e && e.other_head) ?? r.other_head ?? ''}
+                                                        onChange={ev => setEdits(p => ({ ...p, [r.key]: { line_code: lineCode, other_head: ev.target.value } }))} />
+                                                )}
+                                            </div>
+                                        ) : <span>{r.line_ref} — {r.line_label}</span>}
+                                    </td>
+                                    <td className="table-cell text-xs"><span className={`px-2 py-0.5 rounded-full border ${s.cls}`}>{e ? 'Changed — not saved' : s.text}</span></td>
+                                </tr>
+                            );
+                        })}
+                    </Table>
+                </>
+            )}
+        </div>
+    );
+};
+
+const FilingWorksheetCard = ({ yearId, status, roles = [] }) => {
     const [kind, setKind] = useState(['APPROVED', 'FILED'].includes(status) ? 'FINAL' : 'PROVISIONAL');
     const [ws, setWs] = useState(null);
     const [busy, setBusy] = useState(false);
@@ -595,7 +827,7 @@ const FilingWorksheetCard = ({ yearId, status }) => {
             setError(`The ${fmt === 'pdf' ? 'PDF' : 'Excel file'} could not be made: ${msg}`);
         } finally { setBusy(false); }
     };
-    const c = ws && ws.computation;
+    const c = ws && !ws.ura && ws.computation;
     const pv = ws && ws.provisional;
     return (
         <div className="card space-y-3">
@@ -612,12 +844,15 @@ const FilingWorksheetCard = ({ yearId, status }) => {
                 </div>
             </div>
             <p className="text-xs text-gray-500">
-                Every figure the URA portal asks for, in the order of the return — the income statement and balance sheet in UGX, the tax computation, the withholding tax credits
-                and the payments already made. Fill the return on the portal from it; it is not sent to URA from here.
+                {kind === 'FINAL'
+                    ? 'The final return laid out exactly like URA\'s Excel return (DT-2002) — the same tabs, the same lines in the same words — with every figure from the books, so each amount can be copied to the same line. '
+                    : 'The provisional return: the estimate of the year\'s chargeable income, the tax on it and the two instalments. '}
+                Nothing is sent to URA from here.
                 {kind === 'FINAL' && status !== 'APPROVED' && status !== 'FILED' && ' (Until the year is approved these are the figures so far.)'}
             </p>
             {error && <ErrorMessage message={error} onDismiss={() => setError(null)} />}
             {ws && ws.warnings.map((m, i) => <Note key={i} tone="warn">{m}</Note>)}
+            {ws && ws.ura && <UraPreview u={ws.ura} yearId={yearId} canRemind={roles.some(r => PREPARERS.includes(r) || APPROVERS.includes(r))} />}
             {c && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 text-sm">
                     <div>
@@ -829,6 +1064,13 @@ const YearPanel = ({ yearId, row, roles, onChanged }) => {
                                 <span>Include transactions dated before the incorporation date in this first year (pre-incorporation costs the company took over).</span>
                             </label>
                         )}
+                        {y.isFirstYear && (
+                            <label className="flex items-start gap-2 text-sm">
+                                <input type="checkbox" checked={y.startupCostSpread !== false}
+                                    onChange={e => act(() => taxAPI.updateYearOptions(yearId, { startup_cost_spread: e.target.checked }), 'Saved')} />
+                                <span>Treat the expenses before incorporation as <strong>start-up costs</strong>: added back here and claimed at 25% a year over four years (URA Schedule 2 Part 4). Untick to deduct them in full in this first year.</span>
+                            </label>
+                        )}
                         <label className="flex items-start gap-2 text-sm">
                             <input type="checkbox" checked={y.fxRevaluationTaxable}
                                 onChange={e => act(() => taxAPI.updateYearOptions(yearId, { fx_revaluation_taxable: e.target.checked }), 'Saved')} />
@@ -875,7 +1117,8 @@ const YearPanel = ({ yearId, row, roles, onChanged }) => {
                 </div>
             )}
 
-            <FilingWorksheetCard yearId={yearId} status={y.status} />
+            <FilingWorksheetCard yearId={yearId} status={y.status} roles={roles} />
+            <UraLinesCard yearId={yearId} roles={roles} />
             <FilingRecordsCard yearId={yearId} y={y} row={row} roles={roles} onDone={() => { load(); onChanged(); }} />
 
             {y.status === 'APPROVED' && (isPreparer || isApprover) && (

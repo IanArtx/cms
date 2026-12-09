@@ -28,9 +28,12 @@ import {
     ChartBarIcon,
     CalendarDaysIcon,
     ArrowTurnDownLeftIcon,
+    QrCodeIcon,
 } from '@heroicons/react/24/outline';
 
 const CATEGORY_META = {
+    // v1.92.0 — a reference code or Document ID from a printed document
+    references:   { label: 'Code on a document', icon: QrCodeIcon, tint: 'bg-gray-200 text-gray-800' },
     members:      { label: 'Members',      icon: UserIcon,         tint: 'bg-teal-100 text-teal-800' },
     transactions: { label: 'Transactions', icon: BanknotesIcon,    tint: 'bg-blue-100 text-blue-800' },
     documents:    { label: 'Documents',    icon: DocumentTextIcon, tint: 'bg-violet-100 text-violet-800' },

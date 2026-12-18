@@ -453,6 +453,11 @@ unchanged, just add the equivalent lines to `render.yaml` and
   rebuilt or is down, add `MAINTENANCE_MODE` = `on` to the backend
   service's **Environment** in Render instead — members then see the
   maintenance page even without a database. Delete it when finished.
+- **Pledges accepted up to the equal share, round 2 from the reserves, "I have
+  paid", fines pardoned on their own, earlier money put on pledges** (v1.93.0):
+  run the updater on each database (adds `capital_goal_payment_claims`, the
+  accepted / reserved columns of `capital_goal_pledges`, and converts the open
+  pledges of months still in round 1). No new package, no build change.
 - **Codes and QR codes instead of "Generated", documents printable for signing
   by hand** (v1.92.0): no database change. The frontend has one new package,
   `qrcode` — locally run `npm install` in `cms-frontend` once; Render installs

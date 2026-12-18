@@ -1,0 +1,32 @@
+%% v1.93.0 — pledges accepted up to the equal share, round 2 from the reserves, payments, pardons, earlier money
+flowchart TD
+    subgraph R1["Round 1 — the month's call"]
+        A["Member pledges X<br/>(equal share S = month's target ÷ shareholders)"] --> B{"X > S?"}
+        B -->|no| C["Accepted X at once (by the system)<br/>owed by the deadline"]
+        B -->|yes| D["Accepted S at once (owed)<br/>Reserved X − S for round 2 (HELD)"]
+        C & D --> E{"Treasurer rejects?<br/>(only before anything is paid)"}
+        E -->|yes| F["Dropped — nothing owed, no fine,<br/>reserve released, waiting 'I have paid' declined"]
+        E -->|no| P["Accepted — to pay"]
+    end
+    subgraph PAY["Paying an accepted pledge"]
+        P --> P1["Treasurer: Record payment"]
+        P --> P2["Record Contribution › 'This pays a pledge'"]
+        P --> P3["Member: 'I have paid'<br/>(amount, date, how, transaction no.)"]
+        P3 --> P4{"Treasurer"}
+        P4 -->|Confirm — account, date| P1
+        P4 -->|Decline — reason| P5["Member told why"]
+        P1 & P2 --> L{"Paid after the round-1 deadline?"}
+        L -->|yes| FINE["Late fine (5% / 10%)"]
+        L -->|no| OK["Paid — contribution, shares"]
+        FINE --> PARD["Pardon… (Treasurer, Asst. Treasurer, Admin, Director;<br/>not own; reason) → Pardoned, record kept"]
+    end
+    subgraph R2["At the round-1 deadline"]
+        Q{"Month met?"} -->|yes| REL["Reserves RELEASED<br/>(members told: not needed)"]
+        Q -->|no| SH["Short = this month + carried forward"]
+        SH --> CALL["Asked of the reserves in proportion,<br/>never more than each reserve<br/>→ round-2 pledges (no late fine)"]
+        CALL --> PAY2["Paid like any pledge;<br/>unpaid carries forward"]
+    end
+    subgraph OLD["Earlier money without a pledge"]
+        W["Goal › Contributions › 'Put on pledges…'<br/>(Treasurer, Asst. Treasurer, Admin)"] --> W1["Chosen month(s): the member's open pledge<br/>or a new pledge for that month"]
+        W1 --> W2["No new entry in the books, no late fine;<br/>member told; audited"]
+    end

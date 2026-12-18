@@ -788,9 +788,104 @@ const PledgersPanel = ({ goalId }) => {
 // contributions that belong to no goal yet. Money that paid a pledge
 // stays with that pledge's goal.
 // ============================================================
+// ============================================================
+// v1.93.0 — PUT EARLIER MONEY ON PLEDGES: "allocate previously contributed
+// monies that appear outside a pledge as one's pledges". Money of a
+// contribution that is "without a pledge" goes to the member's pledge of
+// one or more months (a pledge is made for a month that has none). Nothing
+// new is recorded in the books, and no late fine is created.
+// ============================================================
+const AllocateModal = ({ contribution, goal, onClose, onDone }) => {
+    const [data, setData] = useState(null);
+    const [amounts, setAmounts] = useState({});
+    const [reason, setReason] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState(null);
+    useEffect(() => {
+        capitalGoalCallsAPI.getAllocationOptions(contribution.id, { goal_id: goal.id })
+            .then(r => setData(r.data.data)).catch(err => setError(getErrorMessage(err)));
+    }, [contribution.id, goal.id]);
+    const total = Object.values(amounts).reduce((s, v) => s + (parseFloat(v) || 0), 0);
+    const submit = async () => {
+        setBusy(true); setError(null);
+        try {
+            const items = Object.entries(amounts).filter(([, v]) => parseFloat(v) > 0).map(([id, v]) => ({ monthly_call_id: Number(id), amount: parseFloat(v) }));
+            const r = await capitalGoalCallsAPI.allocateContribution(contribution.id, { items, reason: reason.trim() });
+            onDone(r.data.message);
+        } catch (err) { setError(getErrorMessage(err)); } finally { setBusy(false); }
+    };
+    const owedOn = (m) => {
+        const open = (m.pledges || []).find(p => !p.is_system_generated && ['PENDING', 'PARTIAL'].includes(p.status));
+        if (open) return { text: `${open.reference_code}${open.iteration === 2 ? ' (round 2)' : ''} · owes ${money(parseFloat(open.pledged_amount) - parseFloat(open.amount_settled))}`, max: parseFloat(open.pledged_amount) - parseFloat(open.amount_settled), ok: open.currency_id === data.contribution.currency_id };
+        const r1 = (m.pledges || []).find(p => p.iteration === 1 && !p.is_system_generated);
+        if (r1) return { text: `${r1.reference_code} · ${String(r1.status).toLowerCase()} — nothing more can go on it`, max: 0, ok: false };
+        return { text: 'no pledge — one is made for this month', max: null, ok: true };
+    };
+    return (
+        <div className="fixed inset-0 z-50 overflow-y-auto">
+            <div className="fixed inset-0 bg-black bg-opacity-40" onClick={onClose} />
+            <div className="flex min-h-full items-center justify-center p-4">
+                <div className="relative bg-white dark:bg-gray-900 rounded-xl shadow-xl max-w-2xl w-full p-6">
+                    <h2 className="text-lg font-semibold mb-1">Put earlier money on pledges</h2>
+                    {!data ? (error ? <ErrorMessage message={error} /> : <p className="text-sm text-gray-400">Loading...</p>) : (
+                        <>
+                            <p className="text-sm text-gray-500 mb-3">
+                                {data.contribution.member_name} · {data.contribution.reference_code} of {formatDate(data.contribution.date)} ·{' '}
+                                <strong>{money(data.available, data.contribution.currency_code)}</strong> is outside a pledge. Choose the month(s) it was for.
+                                Nothing new is recorded in the books and no late fine is created; the member is told.
+                            </p>
+                            {error && <div className="mb-3"><ErrorMessage message={error} onDismiss={() => setError(null)} /></div>}
+                            <div className="cms-table-scroll overflow-x-auto max-h-80">
+                                <table className="min-w-full text-sm">
+                                    <thead><tr className="text-left text-xs text-gray-400 border-b border-gray-100">
+                                        <th className="py-2 pr-4">Month</th><th className="py-2 pr-4">{data.contribution.member_name}'s pledge</th><th className="py-2 text-right">Amount to put on it</th>
+                                    </tr></thead>
+                                    <tbody className="divide-y divide-gray-50">
+                                        {data.months.map(m => {
+                                            const o = owedOn(m);
+                                            return (
+                                                <tr key={m.id}>
+                                                    <td className="py-2 pr-4 whitespace-nowrap">{m.period}</td>
+                                                    <td className="py-2 pr-4 text-xs text-gray-500">{o.text}{!o.ok && o.max !== 0 ? ' (another currency)' : ''}</td>
+                                                    <td className="py-2 text-right">
+                                                        <input type="number" min="0" step="0.01" className="input text-sm w-32 text-right" aria-label={`Amount for ${m.period}`}
+                                                            disabled={!o.ok || o.max === 0} max={o.max != null ? o.max.toFixed(2) : undefined}
+                                                            value={amounts[m.id] || ''} onChange={e => setAmounts(a => ({ ...a, [m.id]: e.target.value }))} />
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })}
+                                        {data.months.length === 0 && <tr><td colSpan={3} className="py-4 text-center text-gray-400">This goal has no live months.</td></tr>}
+                                    </tbody>
+                                </table>
+                            </div>
+                            <p className={`text-xs mt-2 ${total > data.available + 0.0001 ? 'text-red-600' : 'text-gray-500'}`}>
+                                Putting {money(total)} of {money(data.available)} on pledges{total < data.available - 0.0001 && total > 0 ? ` — ${money(data.available - total)} stays without a pledge` : ''}.
+                            </p>
+                            <div className="mt-3">
+                                <label className="label" htmlFor="alloc-reason">Reason *</label>
+                                <input id="alloc-reason" className="input" value={reason} onChange={e => setReason(e.target.value)}
+                                    placeholder="e.g. paid on 10 Nov for the November and December pledges" />
+                            </div>
+                            <div className="flex justify-end gap-3 pt-4">
+                                <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+                                <button type="button" className="btn-primary" disabled={busy || total <= 0 || total > data.available + 0.0001 || reason.trim().length < 5} onClick={submit}>
+                                    {busy ? 'Saving...' : 'Put on pledges'}
+                                </button>
+                            </div>
+                        </>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+};
+
 const ContributionsPanel = ({ goal, onChanged }) => {
     const { hasRole } = useAuth();
     const canMove = hasRole(['Treasurer', 'Assistant Treasurer']);
+    const canAllocate = hasRole(['Treasurer', 'Assistant Treasurer', 'Admin']); // v1.93.0
+    const [allocating, setAllocating] = useState(null);
     const [rows, setRows] = useState(null);
     const [unassigned, setUnassigned] = useState([]);
     const [goals, setGoals] = useState([]);
@@ -832,7 +927,7 @@ const ContributionsPanel = ({ goal, onChanged }) => {
                 <p className="text-xs text-gray-500 mb-3">
                     Every contribution counts towards one goal only. The part that paid a member's pledge is under “Paid a pledge”;
                     the rest is under “Without a pledge” — it still counts towards the goal, but not as a pledge. A pledge only takes
-                    money paid on or after the day it was made.
+                    money paid on or after the day it was made — money that was meant for a pledge can be put on it with “Put on pledges…”.
                 </p>
                 <div className="cms-table-scroll overflow-x-auto">
                     <table className="min-w-full text-sm">
@@ -855,7 +950,11 @@ const ContributionsPanel = ({ goal, onChanged }) => {
                                         {c.goal_assigned_by_name && <span className="block text-[10px] text-gray-400">goal set by {c.goal_assigned_by_name}</span>}</td>
                                     <td className="py-2 pr-4 text-right whitespace-nowrap">{money(c.amount, c.currency_code)}</td>
                                     <td className="py-2 pr-4 text-right whitespace-nowrap">{c.through_pledges ? money(c.through_pledges) : '—'}</td>
-                                    <td className="py-2 pr-4 text-right whitespace-nowrap">{c.without_pledge ? money(c.without_pledge) : '—'}</td>
+                                    <td className="py-2 pr-4 text-right whitespace-nowrap">{c.without_pledge ? money(c.without_pledge) : '—'}
+                                        {canAllocate && goal.goal_type && c.without_pledge > 0 && (
+                                            <button type="button" className="block ml-auto text-xs text-primary-700 hover:underline" onClick={() => setAllocating(c)}>Put on pledges…</button>
+                                        )}
+                                    </td>
                                     <td className="py-2 pr-4 font-mono text-xs">{c.reference_code}</td>
                                     {canMove && (
                                         <td className="py-2 text-right">
@@ -897,6 +996,10 @@ const ContributionsPanel = ({ goal, onChanged }) => {
                 </div>
             </div>
 
+            {allocating && (
+                <AllocateModal contribution={allocating} goal={goal} onClose={() => setAllocating(null)}
+                    onDone={(msg) => { setAllocating(null); setNotice(msg); load(); if (onChanged) onChanged(); }} />
+            )}
             {canMove && unassigned.length > 0 && (
                 <div className="card">
                     <h3 className="section-title mb-1">Contributions in no goal ({unassigned.length})</h3>

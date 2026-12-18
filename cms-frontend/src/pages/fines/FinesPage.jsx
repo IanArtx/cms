@@ -194,6 +194,53 @@ const AssignFineModal = ({ isOpen, onClose, onSuccess, members, currencies }) =>
 // Only a receiving account, paid date, and description are needed —
 // currency-matching and the actual transaction are handled server-side.
 // ============================================================
+// ============================================================
+// v1.93.0 — PARDON A FINE: "fines can be pardoned in general but that
+// record kept". A Treasurer, Assistant Treasurer, Admin or Director, never
+// for their own fine, with a reason. The fine stays listed as Pardoned,
+// with who, when and why; the member is told.
+// ============================================================
+const PARDON_ROLES = ['Treasurer', 'Assistant Treasurer', 'Admin', 'Director'];
+const PardonFineModal = ({ isOpen, onClose, onSuccess, fine }) => {
+    const [reason, setReason] = useState('');
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState(null);
+    useEffect(() => { if (isOpen) { setReason(''); setError(null); } }, [isOpen]);
+    if (!isOpen || !fine) return null;
+    const submit = async (e) => {
+        e.preventDefault(); setLoading(true); setError(null);
+        try { await finesAPI.pardon(fine.id, { reason: reason.trim() }); onSuccess(); onClose(); }
+        catch (err) { setError(getErrorMessage(err)); } finally { setLoading(false); }
+    };
+    return (
+        <div className="fixed inset-0 z-50 overflow-y-auto">
+            <div className="fixed inset-0 bg-black bg-opacity-40" onClick={onClose} />
+            <div className="flex min-h-full items-center justify-center p-4">
+                <div className="relative bg-white dark:bg-gray-900 rounded-xl shadow-xl max-w-md w-full p-6">
+                    <h2 className="text-lg font-semibold mb-1">Pardon this fine?</h2>
+                    <p className="text-sm text-gray-500 mb-4">
+                        {fine.member_name ? `${fine.member_name} — ` : ''}{fine.reference_code} · {formatNumber(fine.amount)} {fine.currency_code}
+                        {fine.description ? ` · ${fine.description}` : ''}. It will no longer have to be paid. It stays on record as
+                        pardoned, with your name, the date and your reason, and the member is told.
+                    </p>
+                    {error && <div className="mb-4"><ErrorMessage message={error} onDismiss={() => setError(null)} /></div>}
+                    <form onSubmit={submit} className="space-y-4">
+                        <div>
+                            <label className="label" htmlFor="fine-pardon-reason">Reason *</label>
+                            <textarea id="fine-pardon-reason" className="input" rows={2} value={reason} onChange={e => setReason(e.target.value)}
+                                placeholder="e.g. the bank transfer was delayed — agreed at the board meeting of 18 Dec" />
+                        </div>
+                        <div className="flex justify-end gap-3 pt-2">
+                            <button type="button" onClick={onClose} className="btn-secondary">Cancel</button>
+                            <button type="submit" disabled={loading || reason.trim().length < 5} className="btn-primary">{loading ? 'Pardoning...' : 'Pardon the fine'}</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    );
+};
+
 const ClearFineModal = ({ isOpen, onClose, onSuccess, fine, accounts }) => {
     const [form, setForm] = useState({ account_id: '', paid_date: '', description: '' });
     const [loading, setLoading] = useState(false);
@@ -679,7 +726,9 @@ const SettlementItemsModal = ({ isOpen, onClose, settlement }) => {
 // MAIN FINES PAGE
 // ============================================================
 const FinesPage = () => {
-    const { hasPermission } = useAuth();
+    const { hasPermission, hasRole, user } = useAuth();
+    const canPardonFines = hasRole(PARDON_ROLES); // v1.93.0
+    const [pardoningFine, setPardoningFine] = useState(null);
     const confirm = useConfirm();
     const [myFines, setMyFines] = useState([]);
     const [allFines, setAllFines] = useState([]);
@@ -852,8 +901,8 @@ const FinesPage = () => {
         ) },
         { header: 'Status', render: row => (
             <div>
-                <StatusBadge status={row.status} />
-                {row.status === 'WAIVED' && row.waive_reason && <p className="text-xs text-gray-400 mt-0.5 max-w-[14rem]">{row.waive_reason}</p>}
+                <StatusBadge status={row.status} label={row.status === 'WAIVED' ? 'PARDONED' : null} />
+                {row.status === 'WAIVED' && row.waive_reason && <p className="text-xs text-gray-400 mt-0.5 max-w-[14rem]">{row.waive_reason}{row.waived_by_name ? ` — ${row.waived_by_name}` : ''}{row.waived_at ? `, ${formatDate(row.waived_at)}` : ''}</p>}
             </div>
         ) },
         { header: 'Assigned', render: row => <span className="text-sm text-gray-500">{formatDate(row.created_at)}</span> },
@@ -879,17 +928,27 @@ const FinesPage = () => {
         ) },
         { header: 'Status', render: row => (
             <div>
-                <StatusBadge status={row.status} />
-                {row.status === 'WAIVED' && row.waive_reason && <p className="text-xs text-gray-400 mt-0.5 max-w-[14rem]">{row.waive_reason}</p>}
+                <StatusBadge status={row.status} label={row.status === 'WAIVED' ? 'PARDONED' : null} />
+                {row.status === 'WAIVED' && row.waive_reason && <p className="text-xs text-gray-400 mt-0.5 max-w-[14rem]">{row.waive_reason}{row.waived_by_name ? ` — ${row.waived_by_name}` : ''}{row.waived_at ? `, ${formatDate(row.waived_at)}` : ''}</p>}
             </div>
         ) },
         { header: 'Assigned By', render: row => <span className="text-xs text-gray-500">{row.assigned_by_name}</span> },
         { header: 'Actions', render: row => (
-            row.status === 'OUTSTANDING' && canManage ? (
-                <button onClick={() => setClearingFine(row)}
-                    className="text-xs text-primary-700 hover:text-primary-800 font-medium px-2 py-1 rounded border border-primary-200 hover:bg-primary-50 transition-colors">
-                    Clear Fine
-                </button>
+            row.status === 'OUTSTANDING' ? (
+                <div className="flex items-center gap-2 flex-wrap">
+                    {canManage && (
+                        <button onClick={() => setClearingFine(row)}
+                            className="text-xs text-primary-700 hover:text-primary-800 font-medium px-2 py-1 rounded border border-primary-200 hover:bg-primary-50 transition-colors">
+                            Clear Fine
+                        </button>
+                    )}
+                    {canPardonFines && (!user || row.user_id !== user.id) && (
+                        <button onClick={() => setPardoningFine(row)}
+                            className="text-xs text-purple-700 hover:text-purple-800 font-medium px-2 py-1 rounded border border-purple-200 hover:bg-purple-50 transition-colors">
+                            Pardon…
+                        </button>
+                    )}
+                </div>
             ) : null
         ) },
     ];
@@ -1071,6 +1130,12 @@ const FinesPage = () => {
                 onSuccess={refreshAll}
                 members={members}
                 currencies={currencies}
+            />
+            <PardonFineModal
+                isOpen={!!pardoningFine}
+                onClose={() => setPardoningFine(null)}
+                onSuccess={refreshAll}
+                fine={pardoningFine}
             />
             <ClearFineModal
                 isOpen={!!clearingFine}

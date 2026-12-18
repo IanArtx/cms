@@ -6,13 +6,16 @@
 // Submitting a pledge here does NOT move money — it just registers
 // interest; it stays PENDING until a Treasurer approves the actual
 // payment (Section: Capital Goal Calls).
+// v1.93.0 — a round-1 pledge is accepted at once up to the equal share;
+// the rest is reserved for round 2 (asked for only if the month falls
+// short). "I have paid" tells the Treasurer a payment was made.
 // ============================================================
 
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { capitalGoalCallsAPI, accountsAPI } from '../../api/endpoints';
 import { formatDate, formatNumber, getErrorMessage } from '../../utils/helpers';
-import { PledgeModal } from './capitalGoalUi';
+import { PledgeModal, ClaimPaidModal, payMethodLabel } from './capitalGoalUi';
 import PageHeader from '../../components/common/PageHeader';
 import DataTable from '../../components/common/DataTable';
 import ErrorMessage from '../../components/common/ErrorMessage';
@@ -34,6 +37,8 @@ export const MyPledgesPanel = ({ onChanged = null }) => {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
     const [pledgeTarget, setPledgeTarget] = useState(null);
+    const [claiming, setClaiming] = useState(null);   // v1.93.0 — "I have paid"
+    const [notice, setNotice] = useState(null);
 
     const load = useCallback(async () => {
         try {
@@ -65,7 +70,12 @@ export const MyPledgesPanel = ({ onChanged = null }) => {
     const alreadyPledgedOpenCalls = openCalls.filter(c => c.already_pledged);
 
     const pledgeColumns = [
-        { header: 'Reference', render: row => <span className="font-mono text-xs font-medium text-primary-700">{row.reference_code}</span> },
+        { header: 'Reference', render: row => (
+            <div>
+                <span className="font-mono text-xs font-medium text-primary-700">{row.reference_code}</span>
+                <span className="block text-[11px] text-gray-400">{formatDate(row.submitted_at)}</span>
+            </div>
+        ) },
         {
             header: 'Goal / Period',
             render: row => (
@@ -76,25 +86,78 @@ export const MyPledgesPanel = ({ onChanged = null }) => {
             ),
         },
         {
-            header: 'Pledged',
+            // v1.93.0 — what I pledged, what was accepted (owed), what is reserved for round 2
+            header: 'Pledged → accepted',
+            render: row => {
+                const offered = parseFloat(row.offered_amount ?? row.pledged_amount);
+                const reserved = parseFloat(row.reserved_amount || 0);
+                return (
+                    <div className="text-sm">
+                        {row.source_pledge_id
+                            ? <span className="text-gray-900">{formatNumber(row.pledged_amount)} {row.currency_code}<span className="block text-[11px] text-gray-400">asked from your reserve</span></span>
+                            : row.allocated_from_earlier
+                                ? <span className="text-gray-900">{formatNumber(row.pledged_amount)} {row.currency_code}<span className="block text-[11px] text-gray-400">earlier money put on this month</span></span>
+                                : <>
+                                    {offered !== parseFloat(row.pledged_amount) && <span className="text-gray-400">{formatNumber(offered)} → </span>}
+                                    <span className="text-gray-900 font-medium">{formatNumber(row.pledged_amount)} {row.currency_code}</span>
+                                    {reserved > 0 && (
+                                        <span className="block text-[11px] text-gray-500 whitespace-normal max-w-[13rem]">
+                                            {formatNumber(reserved)} reserved for round 2 —{' '}
+                                            {row.reserve_status === 'HELD' ? 'only asked for if the month falls short'
+                                                : row.reserve_status === 'CALLED' ? `${formatNumber(row.reserve_called_amount)} asked for in round 2`
+                                                    : 'not needed'}
+                                        </span>
+                                    )}
+                                </>}
+                    </div>
+                );
+            },
+        },
+        { header: 'Paid', render: row => <span className="text-sm text-green-600">{formatNumber(row.amount_settled)}</span> },
+        {
+            header: 'Status',
             render: row => (
-                <span className="text-sm text-gray-900">
-                    {formatNumber(row.pledged_amount)} {row.currency_code}
-                </span>
+                <div>
+                    {/* v1.93.0 — a pledge accepted and not yet paid shows as Accepted */}
+                    <StatusBadge status={row.status} label={row.status === 'PENDING' && row.accepted_at ? 'ACCEPTED' : null} />
+                    {row.waiting_claim && (
+                        <span className="block text-[11px] text-amber-700 mt-1 whitespace-normal max-w-[12rem]">
+                            You said you paid {formatNumber(row.waiting_claim.amount)} on {formatDate(row.waiting_claim.paid_date)} ({payMethodLabel(row.waiting_claim.method)}) — waiting for the Treasurer
+                        </span>
+                    )}
+                    {!row.waiting_claim && row.last_declined_claim && ['PENDING', 'PARTIAL'].includes(row.status) && (
+                        <span className="block text-[11px] text-red-600 mt-1 whitespace-normal max-w-[12rem]">Not confirmed: {row.last_declined_claim.decline_reason}</span>
+                    )}
+                    {parseFloat(row.fines_outstanding || 0) > 0 && (
+                        <Link to="/fines" className="block text-[11px] text-red-600 hover:underline mt-1">Late fine {formatNumber(row.fines_outstanding)} — see Fines</Link>
+                    )}
+                </div>
             ),
         },
-        { header: 'Settled', render: row => <span className="text-sm text-green-600">{formatNumber(row.amount_settled)}</span> },
-        { header: 'Status', render: row => <StatusBadge status={row.status} /> },
-        { header: 'Submitted', render: row => <span className="text-xs text-gray-500">{formatDate(row.submitted_at)}</span> },
         {
             header: 'Actions',
             render: row => (
-                <div className="flex items-center gap-2">
-                    {row.status === 'PENDING' && (
+                <div className="flex items-center gap-2 flex-wrap">
+                    {/* v1.93.0 — tell the Treasurer a payment was made */}
+                    {['PENDING', 'PARTIAL'].includes(row.status) && !row.waiting_claim && parseFloat(row.pledged_amount) > parseFloat(row.amount_settled) && (
+                        <button onClick={() => setClaiming(row)}
+                            className="text-xs text-green-700 font-medium px-2 py-1 rounded border border-green-200 hover:bg-green-50 transition-colors">
+                            I have paid
+                        </button>
+                    )}
+                    {row.waiting_claim && (
+                        <button onClick={async () => {
+                            try { await capitalGoalCallsAPI.withdrawClaim(row.waiting_claim.id); setNotice('Withdrawn.'); reload(); } catch (err) { setError(getErrorMessage(err)); }
+                        }} className="text-xs text-gray-500 hover:text-gray-700 px-2 py-1 rounded border border-gray-200">
+                            Withdraw
+                        </button>
+                    )}
+                    {row.status === 'PENDING' && row.iteration === 1 && row.call_status === 'ITERATION_1' && parseFloat(row.amount_settled) === 0 && !row.allocated_from_earlier && (
                         <button
                             onClick={() => setPledgeTarget({
                                 pledgeId: row.id, goal_title: row.goal_title, period: row.period,
-                                pledged_amount: row.pledged_amount, currency_id: row.currency_id,
+                                pledged_amount: row.pledged_amount, offered_amount: row.offered_amount,
+                                baseline_amount_snapshot: row.baseline_amount_snapshot, currency_id: row.currency_id,
                             })}
                             className="text-xs text-primary-700 hover:text-primary-800 font-medium px-2 py-1 rounded border border-primary-200 hover:bg-primary-50 transition-colors">
                             Edit
@@ -118,6 +181,7 @@ export const MyPledgesPanel = ({ onChanged = null }) => {
                     <ErrorMessage message={error} onDismiss={() => setError(null)} />
                 </div>
             )}
+            {notice && <p className="mb-4 text-sm text-green-700" role="status">{notice}</p>}
 
             {/* Calls I can still pledge into */}
             <div className="card mb-6">
@@ -146,7 +210,7 @@ export const MyPledgesPanel = ({ onChanged = null }) => {
                                     </p>
                                     <p className="text-xs text-gray-400">
                                         {call.iteration === 1
-                                            ? `Suggested equal share: ${formatNumber(call.baseline)} ${call.currency_code} — due ${formatDate(call.iteration1_deadline)}`
+                                            ? `Equal share: ${formatNumber(call.baseline)} ${call.currency_code} (accepted at once; anything above is reserved for round 2) — due ${formatDate(call.iteration1_deadline)}`
                                             : `Remaining balance call — due ${formatDate(call.iteration2_deadline)}, no late fine applies`}
                                     </p>
                                 </div>
@@ -160,8 +224,8 @@ export const MyPledgesPanel = ({ onChanged = null }) => {
                 {!loading && waitingCalls.length > 0 && (
                     <div className="mt-4 pt-4 border-t border-gray-100">
                         <p className="text-xs text-gray-400 mb-2">
-                            Also open, but not available to you (iteration 2 is only open to shareholders who
-                            pledged above the baseline in iteration 1):
+                            In round 2 (nobody pledges again — what is still short is asked of the members who reserved
+                            something above the equal share in round 1; if part of your reserve is needed it appears in your pledges below):
                         </p>
                         <div className="flex flex-wrap gap-2">
                             {waitingCalls.map(call => (
@@ -184,6 +248,12 @@ export const MyPledgesPanel = ({ onChanged = null }) => {
                 searchPlaceholder="Search my pledges..."
             />
 
+            <ClaimPaidModal
+                isOpen={!!claiming}
+                onClose={() => setClaiming(null)}
+                onSuccess={() => { setNotice('Thank you — the Treasurer will confirm the payment once it is seen in the account.'); reload(); }}
+                pledge={claiming}
+            />
             <PledgeModal
                 isOpen={!!pledgeTarget}
                 onClose={() => setPledgeTarget(null)}

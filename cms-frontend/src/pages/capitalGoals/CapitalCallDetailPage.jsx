@@ -14,6 +14,10 @@
 //   - v1.90.0 — the Treasurer or a Director can pardon a pledge (with or
 //     without waiving its fines); money given this month without a
 //     pledge shows as "Gave without a pledge".
+//   - v1.93.0 — pledges are accepted by the system up to the equal share
+//     (the rest reserved for round 2); the queue shows offered / accepted /
+//     reserved, "Record payment" for an accepted pledge, and the members'
+//     "I have paid" to confirm or decline.
 // ============================================================
 
 import { useState, useEffect, useCallback } from 'react';
@@ -26,7 +30,7 @@ import ErrorMessage from '../../components/common/ErrorMessage';
 import StatusBadge from '../../components/common/StatusBadge';
 import { useAuth } from '../../contexts/AuthContext';
 import { CheckIcon, XMarkIcon, HandRaisedIcon } from '@heroicons/react/24/outline';
-import { MemberStatus, PledgeModal, pledgeTargetFor, money, pct, ProgressBar } from './capitalGoalUi';
+import { MemberStatus, PledgeModal, pledgeTargetFor, money, pct, ProgressBar, payMethodLabel } from './capitalGoalUi';
 
 // ============================================================
 // STATUS GRID CELL COLOURS — deliberately separate from the shared
@@ -49,6 +53,101 @@ const CELL_STYLES = {
 // records the payment, issues shares, and (iteration 1 only, if
 // late) auto-assigns a fine — matching approvePledgePaymentmoney flow.
 // ============================================================
+// ============================================================
+// v1.93.0 — CONFIRM A MEMBER'S "I HAVE PAID" — records the payment like
+// "Record payment" (contribution, shares; lateness by the date confirmed)
+// ============================================================
+const ConfirmClaimModal = ({ isOpen, onClose, onSuccess, pledge, accounts }) => {
+    const claim = pledge && pledge.waiting_claim;
+    const [accountId, setAccountId] = useState('');
+    const [amount, setAmount] = useState('');
+    const [paidDate, setPaidDate] = useState('');
+    const [declining, setDeclining] = useState(false);
+    const [reason, setReason] = useState('');
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState(null);
+    const [result, setResult] = useState(null);
+    useEffect(() => {
+        if (isOpen && claim) {
+            setAccountId(''); setAmount(String(parseFloat(claim.amount))); setPaidDate(String(claim.paid_date).slice(0, 10));
+            setDeclining(false); setReason(''); setError(null); setResult(null);
+        }
+    }, [isOpen, claim]);
+    if (!isOpen || !claim) return null;
+    const matchingAccounts = accounts.filter(a => a.currency_code === pledge.currency_code);
+    const confirm = async (e) => {
+        e.preventDefault(); setLoading(true); setError(null);
+        try {
+            const r = await capitalGoalCallsAPI.confirmClaim(claim.id, { account_id: parseInt(accountId), amount: parseFloat(amount), paid_date: paidDate });
+            setResult({ ...r.data.data, message: r.data.message }); onSuccess();
+        } catch (err) { setError(getErrorMessage(err)); } finally { setLoading(false); }
+    };
+    const decline = async (e) => {
+        e.preventDefault(); setLoading(true); setError(null);
+        try { await capitalGoalCallsAPI.declineClaim(claim.id, { reason: reason.trim() }); onSuccess(); onClose(); }
+        catch (err) { setError(getErrorMessage(err)); } finally { setLoading(false); }
+    };
+    return (
+        <div className="fixed inset-0 z-50 overflow-y-auto">
+            <div className="fixed inset-0 bg-black bg-opacity-40" onClick={onClose} />
+            <div className="flex min-h-full items-center justify-center p-4">
+                <div className="relative bg-white dark:bg-gray-900 rounded-xl shadow-xl max-w-md w-full p-6">
+                    {result ? (
+                        <>
+                            <h2 className="text-lg font-semibold mb-2">Payment recorded</h2>
+                            <p className="text-sm text-gray-600 mb-4">{result.message}</p>
+                            <div className="flex justify-end"><button className="btn-primary" onClick={onClose}>Done</button></div>
+                        </>
+                    ) : (
+                        <>
+                            <h2 className="text-lg font-semibold mb-1">{pledge.member_name} says this was paid</h2>
+                            <div className="text-sm text-gray-600 bg-gray-50 dark:bg-gray-800 rounded-lg px-3 py-2 mb-4">
+                                <p>{formatNumber(claim.amount)} {pledge.currency_code} on {formatDate(claim.paid_date)} · {payMethodLabel(claim.method)}
+                                    {claim.payment_reference ? ` · ${claim.payment_reference}` : ''}</p>
+                                {claim.note && <p className="text-xs text-gray-500 mt-1">{claim.note}</p>}
+                                <p className="text-xs text-gray-400 mt-1">Pledge {pledge.reference_code}{pledge.iteration === 2 ? ' (round 2)' : ''} · still owed {formatNumber(parseFloat(pledge.pledged_amount) - parseFloat(pledge.amount_settled || 0))}</p>
+                            </div>
+                            {error && <div className="mb-4"><ErrorMessage message={error} onDismiss={() => setError(null)} /></div>}
+                            {!declining ? (
+                                <form onSubmit={confirm} className="space-y-4">
+                                    <p className="text-xs text-gray-500">Check the money is in the account, then record it. It is recorded exactly like "Record payment": the contribution and shares, and a late fine if the date is after the deadline (round 1 only).</p>
+                                    <div className="grid grid-cols-2 gap-4">
+                                        <div><label className="label" htmlFor="cc-amount">Amount *</label>
+                                            <input id="cc-amount" type="number" className="input" value={amount} min="0.01" step="0.01" onChange={e => setAmount(e.target.value)} required /></div>
+                                        <div><label className="label" htmlFor="cc-date">Date paid *</label>
+                                            <input id="cc-date" type="date" className="input" value={paidDate} max={new Date().toISOString().slice(0, 10)} onChange={e => setPaidDate(e.target.value)} required /></div>
+                                    </div>
+                                    <div><label className="label" htmlFor="cc-account">Came into account *</label>
+                                        <select id="cc-account" className="input" value={accountId} onChange={e => setAccountId(e.target.value)} required>
+                                            <option value="">Select account...</option>
+                                            {matchingAccounts.map(a => <option key={a.id} value={a.id}>{a.name} ({a.currency_code})</option>)}
+                                        </select></div>
+                                    <div className="flex justify-between gap-3 pt-2">
+                                        <button type="button" className="text-sm text-red-600 hover:underline" onClick={() => setDeclining(true)}>Not received — decline…</button>
+                                        <div className="flex gap-3">
+                                            <button type="button" onClick={onClose} className="btn-secondary">Cancel</button>
+                                            <button type="submit" disabled={loading || !accountId} className="btn-primary">{loading ? 'Recording...' : 'Confirm and record'}</button>
+                                        </div>
+                                    </div>
+                                </form>
+                            ) : (
+                                <form onSubmit={decline} className="space-y-4">
+                                    <div><label className="label" htmlFor="cc-reason">Why is it declined? * (the member is told)</label>
+                                        <textarea id="cc-reason" className="input" rows={2} value={reason} onChange={e => setReason(e.target.value)} placeholder="e.g. not seen on the statement of 18 Dec" /></div>
+                                    <div className="flex justify-end gap-3">
+                                        <button type="button" onClick={() => setDeclining(false)} className="btn-secondary">Back</button>
+                                        <button type="submit" disabled={loading || reason.trim().length < 5} className="btn-danger">{loading ? 'Declining...' : 'Decline'}</button>
+                                    </div>
+                                </form>
+                            )}
+                        </>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+};
+
 const ApproveModal = ({ isOpen, onClose, onSuccess, pledge, accounts }) => {
     const [amount, setAmount] = useState('');
     const [accountId, setAccountId] = useState('');
@@ -124,12 +223,11 @@ const ApproveModal = ({ isOpen, onClose, onSuccess, pledge, accounts }) => {
                         </>
                     ) : (
                         <>
-                            <h2 className="text-lg font-semibold text-gray-900 mb-1">Approve Pledge Payment</h2>
+                            <h2 className="text-lg font-semibold text-gray-900 mb-1">Record Pledge Payment</h2>
                             <p className="text-sm text-gray-400 mb-4">
-                                {pledge.member_name} pledged {formatNumber(pledge.pledged_amount)} {pledge.currency_code}
-                                {parseFloat(pledge.amount_settled || 0) > 0 && ` (already settled: ${formatNumber(pledge.amount_settled)})`}.
-                                Approving this records the payment as arrived and counts it toward the member's
-                                capital contribution and share balance.
+                                {pledge.member_name}'s accepted pledge: {formatNumber(pledge.pledged_amount)} {pledge.currency_code}
+                                {parseFloat(pledge.amount_settled || 0) > 0 && ` (already paid: ${formatNumber(pledge.amount_settled)})`}.
+                                Recording it counts the money toward the member's capital contribution and shares.
                             </p>
                             {error && (
                                 <div className="mb-4">
@@ -174,7 +272,7 @@ const ApproveModal = ({ isOpen, onClose, onSuccess, pledge, accounts }) => {
                                 <div className="flex justify-end gap-3 pt-2">
                                     <button type="button" onClick={onClose} className="btn-secondary">Cancel</button>
                                     <button type="submit" disabled={loading || matchingAccounts.length === 0} className="btn-primary">
-                                        {loading ? 'Recording...' : 'Approve & Record Payment'}
+                                        {loading ? 'Recording...' : 'Record payment'}
                                     </button>
                                 </div>
                             </form>
@@ -321,6 +419,7 @@ const CapitalCallDetailPage = () => {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
     const [approving, setApproving] = useState(null);
+    const [confirming, setConfirming] = useState(null); // v1.93.0 — a member's "I have paid"
     const [rejecting, setRejecting] = useState(null);
     const [members, setMembers] = useState(null);   // v1.78.0 — by name
     const [glance, setGlance] = useState(null);     // the goal as the overview sees it (my pledge, can I pledge)
@@ -497,7 +596,7 @@ const CapitalCallDetailPage = () => {
                             <thead>
                                 <tr className="text-left text-xs text-gray-400 border-b border-gray-100">
                                     <th className="py-2 pr-4">Member</th>
-                                    <th className="py-2 pr-4 text-right">Pledged</th>
+                                    <th className="py-2 pr-4 text-right">Accepted</th>
                                     <th className="py-2 pr-4 text-right">Paid</th>
                                     <th className="py-2 pr-4 text-right">Still owed</th>
                                     <th className="py-2 pr-4">Pledge(s)</th>
@@ -508,7 +607,9 @@ const CapitalCallDetailPage = () => {
                                 {memberRows.map(m => (
                                     <tr key={m.user_id}>
                                         <td className="py-2 pr-4 text-gray-900 font-medium whitespace-nowrap">{m.name}</td>
-                                        <td className="py-2 pr-4 text-right whitespace-nowrap">{m.pledged ? fmt(m.pledged) : '—'}</td>
+                                        <td className="py-2 pr-4 text-right whitespace-nowrap">{m.pledged ? fmt(m.pledged) : '—'}
+                                            {m.reserved > 0 && <span className="block text-[10px] text-gray-400">+ {fmt(m.reserved)} reserved for round 2</span>}
+                                        </td>
                                         <td className="py-2 pr-4 text-right whitespace-nowrap text-green-700">{m.paid ? fmt(m.paid) : '—'}
                                             {m.without_pledge > 0 && <span className="block text-[10px] text-gray-400">{m.paid_on_pledges > 0 ? `incl. ${fmt(m.without_pledge)} without a pledge` : 'without a pledge'}</span>}
                                         </td>
@@ -520,8 +621,10 @@ const CapitalCallDetailPage = () => {
                                             {m.pledges.length === 0 ? '—' : m.pledges.map(p => (
                                                 <div key={p.id} className="whitespace-nowrap">
                                                     <span className="font-mono">{p.reference_code}</span>
-                                                    {' · '}{p.iteration === 2 ? 'round 2 · ' : ''}
+                                                    {' · '}{p.iteration === 2 ? (p.source_pledge_id ? 'round 2 (reserve) · ' : 'round 2 · ') : ''}
                                                     {formatNumber(p.pledged_amount)} {p.currency_code}
+                                                    {p.reserved_amount > 0 && <span className="text-gray-400"> (+{formatNumber(p.reserved_amount)} reserved, {String(p.reserve_status || '').toLowerCase()})</span>}
+                                                    {p.waiting_claim && <span className="text-amber-700"> · says paid {formatNumber(p.waiting_claim.amount)}</span>}
                                                     {' · '}<span className="lowercase">{p.is_system_generated ? 'made by the system' : p.status}</span>
                                                     {p.status === 'PARDONED' && p.pardon_reason && <span className="block whitespace-normal text-gray-400">pardoned: {p.pardon_reason}</span>}
                                                     {canPardon && !p.is_system_generated && (p.status === 'PENDING' || p.status === 'PARTIAL') && (!user || p.user_id !== user.id) && (
@@ -556,16 +659,22 @@ const CapitalCallDetailPage = () => {
             {/* Approval queue — Treasurer only */}
             {canManage && (
                 <div className="card" id="approvals">
-                    <h3 className="section-title mb-4">Pledges — Approval Queue</h3>
+                    <h3 className="section-title mb-1">Pledges — payments to record</h3>
+                    <p className="text-xs text-gray-400 mb-4">
+                        Round-1 pledges are accepted by the system up to the equal share; anything above is reserved for round 2.
+                        Record a payment when the money arrives, or confirm a member's "I have paid". Rejecting drops the pledge (nothing owed, no fine).
+                    </p>
                     <div className="overflow-x-auto">
                         <table className="min-w-full text-sm">
                             <thead>
                                 <tr className="text-left text-xs text-gray-400 border-b border-gray-100">
                                     <th className="py-2 pr-4">Reference</th>
                                     <th className="py-2 pr-4">Member</th>
-                                    <th className="py-2 pr-4">Iteration</th>
+                                    <th className="py-2 pr-4">Round</th>
                                     <th className="py-2 pr-4">Pledged</th>
-                                    <th className="py-2 pr-4">Settled</th>
+                                    <th className="py-2 pr-4">Accepted</th>
+                                    <th className="py-2 pr-4">Reserved</th>
+                                    <th className="py-2 pr-4">Paid</th>
                                     <th className="py-2 pr-4">Status</th>
                                     <th className="py-2">Actions</th>
                                 </tr>
@@ -575,16 +684,28 @@ const CapitalCallDetailPage = () => {
                                     <tr key={p.id}>
                                         <td className="py-2 pr-4 font-mono text-xs text-primary-700">{p.reference_code}</td>
                                         <td className="py-2 pr-4 text-gray-900">{p.member_name}</td>
-                                        <td className="py-2 pr-4 text-gray-500">{p.iteration}</td>
-                                        <td className="py-2 pr-4 text-gray-900">{formatNumber(p.pledged_amount)} {p.currency_code}</td>
+                                        <td className="py-2 pr-4 text-gray-500">{p.iteration}{p.source_pledge_id ? <span className="block text-[10px]">from reserve</span> : ''}{p.allocated_from_earlier ? <span className="block text-[10px]">earlier money</span> : ''}</td>
+                                        <td className="py-2 pr-4 text-gray-500">{formatNumber(p.offered_amount ?? p.pledged_amount)}</td>
+                                        <td className="py-2 pr-4 text-gray-900 font-medium">{formatNumber(p.pledged_amount)} {p.currency_code}</td>
+                                        <td className="py-2 pr-4 text-gray-500">{parseFloat(p.reserved_amount || 0) > 0
+                                            ? <>{formatNumber(p.reserved_amount)}<span className="block text-[10px] lowercase">{p.reserve_status === 'CALLED' ? `${formatNumber(p.reserve_called_amount)} called` : p.reserve_status}</span></>
+                                            : '—'}</td>
                                         <td className="py-2 pr-4 text-green-600">{formatNumber(p.amount_settled)}</td>
-                                        <td className="py-2 pr-4"><StatusBadge status={p.status} /></td>
+                                        <td className="py-2 pr-4"><StatusBadge status={p.status} label={p.status === 'PENDING' && p.accepted_at ? 'ACCEPTED' : null} />
+                                            {p.waiting_claim && <span className="block text-[11px] text-amber-700 mt-1">says paid {formatNumber(p.waiting_claim.amount)} on {formatDate(p.waiting_claim.paid_date)}</span>}
+                                        </td>
                                         <td className="py-2">
                                             {(p.status === 'PENDING' || p.status === 'PARTIAL') && (
-                                                <div className="flex items-center gap-2">
+                                                <div className="flex items-center gap-2 flex-wrap">
+                                                    {p.waiting_claim && (!user || p.user_id !== user.id) && (
+                                                        <button onClick={() => setConfirming(p)}
+                                                            className="flex items-center gap-1 text-xs text-white bg-amber-600 hover:bg-amber-700 font-medium px-2 py-1 rounded transition-colors">
+                                                            Confirm "I have paid"…
+                                                        </button>
+                                                    )}
                                                     <button onClick={() => setApproving(p)}
                                                         className="flex items-center gap-1 text-xs text-green-700 font-medium px-2 py-1 rounded border border-green-200 hover:bg-green-50 transition-colors">
-                                                        <CheckIcon className="h-3.5 w-3.5" /> Approve
+                                                        <CheckIcon className="h-3.5 w-3.5" /> Record payment
                                                     </button>
                                                     {p.status === 'PENDING' && (
                                                         <button onClick={() => setRejecting(p)}
@@ -598,7 +719,7 @@ const CapitalCallDetailPage = () => {
                                     </tr>
                                 ))}
                                 {pledges.length === 0 && (
-                                    <tr><td colSpan={7} className="py-6 text-center text-sm text-gray-400">No pledges yet for this call</td></tr>
+                                    <tr><td colSpan={9} className="py-6 text-center text-sm text-gray-400">No pledges yet for this call</td></tr>
                                 )}
                             </tbody>
                         </table>
@@ -611,6 +732,13 @@ const CapitalCallDetailPage = () => {
                 onClose={() => setApproving(null)}
                 onSuccess={load}
                 pledge={approving}
+                accounts={accounts}
+            />
+            <ConfirmClaimModal
+                isOpen={!!confirming}
+                onClose={() => setConfirming(null)}
+                onSuccess={load}
+                pledge={confirming}
                 accounts={accounts}
             />
             <PardonModal

@@ -360,6 +360,16 @@ export const capitalGoalCallsAPI = {
     getGoalContributionStats: (goalId)         => api.get(`/capital-goals/${goalId}/stats`),
     getPendingPledges:        ()               => api.get('/capital-goals/pending-pledges'), // v1.56.1
     getCallMembers:           (monthlyCallId)  => api.get(`/capital-goals/monthly-calls/${monthlyCallId}/members`), // v1.78.0 — by name
+    // v1.93.0 — "I have paid", confirming it, a member's pledges still owed,
+    // earlier money allocated to pledges
+    claimPaid:                (pledgeId, data) => api.post(`/capital-goals/pledges/${pledgeId}/claims`, data),
+    withdrawClaim:            (claimId)        => api.post(`/capital-goals/payment-claims/${claimId}/withdraw`),
+    getClaims:                (status = 'WAITING') => api.get('/capital-goals/payment-claims', { params: { status } }),
+    confirmClaim:             (claimId, data)  => api.post(`/capital-goals/payment-claims/${claimId}/confirm`, data),
+    declineClaim:             (claimId, data)  => api.post(`/capital-goals/payment-claims/${claimId}/decline`, data),
+    getMemberOpenPledges:     (userId)         => api.get(`/capital-goals/members/${userId}/open-pledges`),
+    getAllocationOptions:     (contributionId, params) => api.get(`/capital-goals/contributions/${contributionId}/allocation`, { params }),
+    allocateContribution:     (contributionId, data) => api.post(`/capital-goals/contributions/${contributionId}/allocate`, data),
 };
 
 // ============================================================
@@ -780,6 +790,7 @@ export const finesAPI = {
     getAll:    (params)   => api.get('/fines', { params }),
     create:    (data)     => api.post('/fines', data),
     clear:     (id, data) => api.patch(`/fines/${id}/clear`, data),
+    pardon:    (id, data) => api.post(`/fines/${id}/pardon`, data), // v1.93.0 — any fine, with a reason (record kept)
     // Settle Fines With Savings (v1.59.0) — two entry points funnelling
     // into the same review flow: a Treasurer enters it directly
     // (member confirms), or a member requests it themselves (Treasurer

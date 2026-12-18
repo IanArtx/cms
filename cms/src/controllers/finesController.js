@@ -140,12 +140,14 @@ const getMyFines = asyncHandler(async (req, res) => {
                cur.code AS currency_code, cur.symbol AS currency_symbol,
                assigner.first_name || ' ' || assigner.last_name AS assigned_by_name,
                clearer.first_name  || ' ' || clearer.last_name  AS cleared_by_name,
+               waiver.first_name   || ' ' || waiver.last_name   AS waived_by_name, -- v1.93.0
                acc.name AS account_name
         FROM   fines f
         JOIN   references_registry rr ON rr.id = f.reference_id
         JOIN   currencies cur         ON cur.id = f.currency_id
         LEFT JOIN users assigner ON assigner.id = f.assigned_by
         LEFT JOIN users clearer  ON clearer.id  = f.cleared_by
+        LEFT JOIN users waiver   ON waiver.id   = f.waived_by
         LEFT JOIN accounts acc   ON acc.id      = f.account_id
         WHERE  f.user_id = $1
         ORDER  BY f.created_at DESC
@@ -179,12 +181,14 @@ const getAllFines = asyncHandler(async (req, res) => {
                cur.code AS currency_code, cur.symbol AS currency_symbol,
                u.first_name || ' ' || u.last_name AS member_name,
                u.email AS member_email,
-               assigner.first_name || ' ' || assigner.last_name AS assigned_by_name
+               assigner.first_name || ' ' || assigner.last_name AS assigned_by_name,
+               waiver.first_name   || ' ' || waiver.last_name   AS waived_by_name -- v1.93.0
         FROM   fines f
         JOIN   references_registry rr ON rr.id = f.reference_id
         JOIN   currencies cur         ON cur.id = f.currency_id
         JOIN   users u                ON u.id   = f.user_id
         LEFT JOIN users assigner ON assigner.id = f.assigned_by
+        LEFT JOIN users waiver   ON waiver.id   = f.waived_by
         ${where}
         ORDER  BY f.created_at DESC
         LIMIT $${p + 1} OFFSET $${p + 2}

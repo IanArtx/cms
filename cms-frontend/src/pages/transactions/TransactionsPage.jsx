@@ -5,10 +5,10 @@
 // ============================================================
 
 import { useState, useEffect, useCallback } from 'react';
-import { transactionsAPI, accountsAPI, categoriesAPI, usersAPI, sideFundAPI, depositsAPI, investmentsAPI, projectsAPI, capitalGoalsAPI } from '../../api/endpoints';
+import { transactionsAPI, accountsAPI, categoriesAPI, usersAPI, sideFundAPI, depositsAPI, investmentsAPI, projectsAPI, capitalGoalsAPI, capitalGoalCallsAPI } from '../../api/endpoints';
 import { Link, useSearchParams } from 'react-router-dom'; // v1.80.0
 import { CostTypeBadge } from '../investments/InvestmentLedger'; // v1.80.0
-import { formatDate, getErrorMessage, getInflowTypeLabel } from '../../utils/helpers';
+import { formatDate, formatNumber, getErrorMessage, getInflowTypeLabel } from '../../utils/helpers';
 import PageHeader from '../../components/common/PageHeader';
 import DataTable from '../../components/common/DataTable';
 import ErrorMessage from '../../components/common/ErrorMessage';
@@ -153,9 +153,11 @@ const ContributionModal = ({ isOpen, onClose, onSuccess, categories, shareholder
     const [form, setForm] = useState({
         amount: '', contribution_date: '', category_id: '',
         notes: '', contributed_by: '', side_fund_amount: '', savings_amount: '',
-        deposit_amount: '', account_id: '', capital_goal_id: '',
+        deposit_amount: '', account_id: '', capital_goal_id: '', pledge_id: '',
     });
     const [goals, setGoals] = useState([]); // v1.90.0 — the goal this contribution belongs to
+    // v1.93.0 — "the treasurer can pick one's pledge": the member's pledges still owed
+    const [openPledges, setOpenPledges] = useState([]);
     const [loading, setLoading] = useState(false);
     const [error,   setError]   = useState(null);
     const [sideFundActive, setSideFundActive] = useState(false);
@@ -186,6 +188,15 @@ const ContributionModal = ({ isOpen, onClose, onSuccess, categories, shareholder
             .catch(() => setGoals([]));
     }, [isOpen]);
 
+    const memberForPledges = form.contributed_by || (user && user.id);
+    const canPickPledge = hasPermission('CAPITAL_GOAL_MANAGE');
+    useEffect(() => {
+        if (!isOpen || !canPickPledge || !memberForPledges) { setOpenPledges([]); return; }
+        capitalGoalCallsAPI.getMemberOpenPledges(memberForPledges)
+            .then(r => setOpenPledges(r.data.data || []))
+            .catch(() => setOpenPledges([]));
+    }, [isOpen, canPickPledge, memberForPledges]);
+
     // v1.81.0 — unfinished input kept and put back
     const [draftValue, setDraftValue] = useDraftFields({
         form: [form, setForm], includeSideFund: [includeSideFund, setIncludeSideFund],
@@ -204,7 +215,8 @@ const ContributionModal = ({ isOpen, onClose, onSuccess, categories, shareholder
                 ...form,
                 contributed_by: form.contributed_by || user.id,
                 account_id: form.account_id || undefined,
-                capital_goal_id: form.capital_goal_id || undefined,
+                capital_goal_id: form.pledge_id ? undefined : (form.capital_goal_id || undefined),
+                pledge_id: form.pledge_id || undefined,
                 side_fund_amount: includeSideFund ? (form.side_fund_amount || undefined) : undefined,
                 savings_amount:   includeSavings  ? (form.savings_amount  || undefined) : undefined,
                 deposit_amount:   includeDeposit  ? (form.deposit_amount  || undefined) : undefined,
@@ -216,7 +228,7 @@ const ContributionModal = ({ isOpen, onClose, onSuccess, categories, shareholder
             setDocs([]);
             setForm({ amount: '', contribution_date: '', category_id: '',
                 notes: '', contributed_by: '', side_fund_amount: '', savings_amount: '',
-                deposit_amount: '', account_id: '', capital_goal_id: '' });
+                deposit_amount: '', account_id: '', capital_goal_id: '', pledge_id: '' });
             setIncludeSideFund(false);
             setIncludeSavings(false);
             setIncludeDeposit(false);
@@ -410,7 +422,25 @@ const ContributionModal = ({ isOpen, onClose, onSuccess, categories, shareholder
                                     ...p, contribution_date: e.target.value }))}
                                 required />
                         </div>
-                        {goals.length > 0 && (
+                        {openPledges.length > 0 && (
+                            <div>
+                                <label className="label" htmlFor="contrib-pledge">This pays a pledge</label>
+                                <select id="contrib-pledge" className="input" value={form.pledge_id}
+                                    onChange={e => setForm(p => ({ ...p, pledge_id: e.target.value }))}>
+                                    <option value="">No — not for a particular pledge</option>
+                                    {openPledges.map(pl => (
+                                        <option key={pl.id} value={pl.id}>
+                                            {pl.goal_title} — {pl.period}{pl.iteration === 2 ? ' (round 2)' : ''} · {pl.reference_code} · owes {formatNumber(pl.owed)} {pl.currency_code}{pl.waiting_claim ? ' · says paid' : ''}
+                                        </option>
+                                    ))}
+                                </select>
+                                <p className="text-xs text-gray-400 mt-1">
+                                    The contribution pays this pledge (up to what is still owed; any rest shows as "without a pledge").
+                                    It must go into an account in the pledge's currency. A payment after the deadline is fined as usual (round 1).
+                                </p>
+                            </div>
+                        )}
+                        {goals.length > 0 && !form.pledge_id && (
                             <div>
                                 <label className="label">Capital goal</label>
                                 <select className="input" value={form.capital_goal_id}

@@ -737,6 +737,7 @@ const creditShareholderContribution = async (client, {
     skipCapitalGoalAutoAttribution = false,
     receiptParties = null, // v1.85.1 — who signs the share purchase receipt (see issueSharePurchaseReceipt)
     capitalGoalId = null, // v1.90.0 — the capital goal this contribution belongs to (default: the PRIMARY goal covering its date)
+    pledgeId = null, // v1.93.0 — the pledge this contribution pays (chosen in Record Contribution)
 }) => {
     // Get the contributor's details
     const contributorResult = await client.query(`
@@ -933,6 +934,7 @@ const creditShareholderContribution = async (client, {
                 contributionId,
                 approvedByUserId: recordedByUserId,
                 capitalGoalId,
+                pledgeId,
             });
             await client.query('RELEASE SAVEPOINT capital_goal_attribution');
         } catch (err) {
@@ -1366,6 +1368,7 @@ const recordContribution = asyncHandler(async (req, res) => {
         capital_goal_id, // v1.90.0, optional — which capital goal the
                     // contribution belongs to; defaults to the PRIMARY
                     // goal covering the contribution date.
+        pledge_id, // v1.93.0, optional — the contributor's pledge this pays
     } = req.body;
 
     await withTransaction(async (client) => {
@@ -1487,7 +1490,22 @@ const recordContribution = asyncHandler(async (req, res) => {
         // the contribution date (checked here so a wrong choice is refused
         // instead of being quietly ignored by the attribution step).
         let capitalGoalId = null;
-        if (capital_goal_id && contributionAmount > 0) {
+        // v1.93.0 — "when doing a contributions entry, the treasurer can
+        // pick one's pledge": checked before anything is recorded; the
+        // contribution then belongs to that pledge's goal.
+        let pledgeId = null;
+        if (pledge_id && contributionAmount > 0) {
+            const capitalGoalCallService = require('../services/capitalGoalCallService');
+            const acc = await client.query(
+                account_id ? 'SELECT currency_id FROM accounts WHERE id = $1' : "SELECT currency_id FROM accounts WHERE account_type = 'PRIMARY' AND is_active = TRUE ORDER BY id LIMIT 1",
+                account_id ? [parseInt(account_id)] : []);
+            const p = await capitalGoalCallService.checkChosenPledge(client, {
+                pledgeId: parseInt(pledge_id, 10), contributorId, accountCurrencyId: acc.rows[0] ? acc.rows[0].currency_id : null,
+            });
+            pledgeId = p.id;
+            capitalGoalId = p.capital_goal_id;
+        }
+        if (!pledgeId && capital_goal_id && contributionAmount > 0) {
             capitalGoalId = parseInt(capital_goal_id, 10);
             const g = await client.query(
                 `SELECT title, status, start_date::text AS s, end_date::text AS e FROM capital_goals WHERE id = $1`, [capitalGoalId]);
@@ -1512,6 +1530,7 @@ const recordContribution = asyncHandler(async (req, res) => {
                 recordedByUserId: req.user.id,
                 accountId:        account_id ? parseInt(account_id) : undefined,
                 capitalGoalId,
+                pledgeId,
             });
         }
 

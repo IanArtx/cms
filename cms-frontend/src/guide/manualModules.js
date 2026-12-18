@@ -428,11 +428,12 @@ export const MODULES = [
         tasks: [
             { title: 'Assign a fine', steps: ['Click Assign Fine.', 'Choose the member and type: Contribution Failure (worked out as a percentage of what was missed), Meeting Violation or General; enter the details and save. The member is notified.'] },
             { title: 'Clear a paid fine', steps: ['Click Clear Fine, choose the account the money arrived in and the category.'] },
+            { title: 'Pardon a fine', who: 'Treasurer, Assistant Treasurer, Admin or Director', steps: ['All Fines › on an outstanding fine click Pardon… (not on your own fine).', 'Write the reason and click Pardon the fine. It no longer has to be paid; it stays listed as Pardoned with who, when and why, and the member is told. A late-payment fine on a pledge is pardoned the same way.'] },
             { title: 'Pay fines from your savings', steps: ['Click Settle With My Savings, tick the fines and confirm.', 'The Treasury approves the settlement (Approve Settlement / Deny Settlement).'] },
         ],
         rules: [
             'A fine in a different currency from the savings cannot be settled from those savings.',
-            'A fine marked WAIVED was forgiven when a pledge was pardoned (the reason is shown under it). It no longer has to be paid; a fine already paid is not refunded.',
+            'A fine marked Pardoned was forgiven — on its own or when a pledge was pardoned (the reason, who and when are shown under it). It no longer has to be paid; a fine already paid is not refunded.',
         ],
         tour: [
             { tab: 'My Fines', text: 'Your fines and what you still owe.' },
@@ -492,19 +493,31 @@ export const MODULES = [
     {
         id: 'capital-goals', navId: 'capital-goals', group: 'members', title: 'Capital goals', path: '/capital-goals',
         where: "Menu › Members' funds › Capital goals.",
-        who: 'Members pledge and pay; the Treasury creates goals and approves pledge payments.',
+        who: 'Members pledge and say when they paid; the Treasury creates goals and records pledge payments.',
         summary: 'Raising a set amount of capital, month by month, with members\' pledges.',
         tabs: [
             { name: 'Overview', what: 'Active goals, what is open for your pledge, what was collected this month and what you still owe.' },
             { name: 'All goals', what: 'Every goal, past and present.' },
-            { name: 'My pledges', what: 'Your pledges and what you still owe.' },
-            { name: 'Approvals', what: 'Pledge payments waiting for approval, oldest first.' },
+            { name: 'My pledges', what: 'Your pledges: what you pledged, what was accepted (what you owe), what is reserved for round 2, what you paid. "I have paid" tells the Treasurer.' },
+            { name: 'Approvals', what: 'Members who say they paid (to confirm), and accepted pledges still to be paid, oldest first.' },
             { name: 'How it works', what: 'The rules explained, and where to change the fine rates or switch tracking off.' },
         ],
         tasks: [
             { title: 'Create a goal', who: 'Treasury', steps: ['Click New Goal: Primary (the year\'s general goal) or Secondary, target, currency, effective date.', 'Open the goal and click Activate Capital Calls to start the monthly calls.'] },
-            { title: 'Pledge', steps: ['Open the goal (or Overview › Open for my pledge) and click Pledge.', 'Enter what you will pay and when.'] },
-            { title: 'Approve a pledge payment', who: 'Treasury', steps: ['Open Approvals and approve the payment.'] },
+            { title: 'Pledge', steps: ['Open the goal (or Overview › Open for my pledge) and click Pledge.', 'Enter what you will pay. The form shows what is accepted at once (up to the equal share — what you owe by the deadline) and what is reserved for round 2.', 'Submit. You are told what was accepted and what is reserved. You can change it while round 1 is open and nothing is paid.'] },
+            { title: 'Say you paid', steps: ['Pay into the company account as usual.', 'My pledges › on the pledge click I have paid: amount, date, how, the transaction or receipt number.', 'It shows "waiting for the Treasurer" until it is confirmed (you can Withdraw it). If it is declined, the reason is shown on the pledge.'] },
+            { title: 'Record a pledge payment', who: 'Treasury', steps: [
+                'Approvals › "Members say they paid": open the month, check the account, click Confirm "I have paid"…, choose the account (correct the amount or date if needed) and Confirm and record — or Not received — decline… with a reason.',
+                'Or, without a claim: on the month\'s page click Record payment on the pledge.',
+                'Or, when recording the money in Transactions › Record Contribution: choose the member, then "This pays a pledge" and the pledge.',
+                'A round-1 payment dated after the deadline gets the late fine automatically; it can be pardoned under Fines.',
+            ] },
+            { title: 'Reject a pledge', who: 'Treasury', steps: ['On the month\'s page click Reject on the pledge (only before anything is paid). The pledge is dropped: nothing is owed and no fine applies.'] },
+            { title: 'Put earlier money on pledges', who: 'Treasurer, Assistant Treasurer or Admin', steps: [
+                'Open the goal › Contributions. A contribution with money "without a pledge" has Put on pledges….',
+                'Enter how much goes to each month (the member\'s pledge that month, or a new one if there is none) and the reason.',
+                'Click Put on pledges. Nothing new is recorded in the books, no late fine is created and the member is told.',
+            ] },
             { title: 'Pardon a pledge', who: 'Treasurer or a Director', steps: [
                 'Open the goal › Months › the month (or a monthly call) › Member by member.',
                 'On the member\'s unpaid pledge click Pardon…, write the reason, and tick "Also waive the penalties" if the late fines on it should be forgiven too.',
@@ -521,11 +534,15 @@ export const MODULES = [
             'A contribution pays your pledge for the month only if the pledge was made on or before the day of the contribution; anything else shows as "without a pledge" (it still counts towards the goal).',
             'A contribution that paid a pledge stays with that pledge\'s goal.',
             'Nobody can pardon their own pledge.',
+            'A pledge is accepted at once up to the equal share (the month\'s target ÷ the shareholders); that is what is owed by the deadline. Anything above is reserved for round 2.',
+            'Round 2: if the month is short after the deadline, the shortfall (with what is carried from earlier months) is asked of the members with a reserve, in proportion to their reserves, never more than each reserve. Nobody pledges again. Round-2 amounts are never fined. If the month is met, the reserves are released.',
+            'A rejected pledge is dropped — nothing owed, no fine.',
+            'Earlier money put on pledges is never fined.',
         ],
         tour: [
             { tab: 'Overview', text: 'Active goals and what is open for your pledge.' },
             { tab: 'My pledges', text: 'Your pledges and what you still owe.' },
-            { tab: 'Approvals', text: 'Pledge payments waiting for approval.' },
+            { tab: 'Approvals', text: 'Members who say they paid, and accepted pledges still to be paid.' },
             { tab: 'How it works', text: 'The rules, in plain words.' },
             { button: 'New Goal', text: 'Create a capital goal.' },
         ],

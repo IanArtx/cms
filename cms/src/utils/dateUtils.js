@@ -17,7 +17,18 @@
 function normalizeDateInput(value) {
     if (value === null || value === undefined || value === '') return null;
     if (value instanceof Date) {
-        return isNaN(value.getTime()) ? null : value.toISOString().slice(0, 10);
+        if (isNaN(value.getTime())) return null;
+        // v1.93.0 — a DATE column comes back from the database as local
+        // midnight. On a computer whose clock is not on UTC (e.g. Europe/
+        // Berlin when running locally) toISOString() moved it to the day
+        // before (2026-11-01 → 2026-10-31), so a goal adopted on 1 Nov was
+        // treated as adopted in October. A value at exactly local midnight
+        // is a date: take its own day. Anything else as before (UTC).
+        if (value.getHours() === 0 && value.getMinutes() === 0 && value.getSeconds() === 0 && value.getMilliseconds() === 0) {
+            const p = (n) => String(n).padStart(2, '0');
+            return `${value.getFullYear()}-${p(value.getMonth() + 1)}-${p(value.getDate())}`;
+        }
+        return value.toISOString().slice(0, 10);
     }
     return String(value).slice(0, 10);
 }

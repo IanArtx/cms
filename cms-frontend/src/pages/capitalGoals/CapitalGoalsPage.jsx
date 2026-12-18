@@ -529,12 +529,14 @@ const ApprovalRows = ({ rows }) => (
 
 const ApprovalsPanel = ({ reloadKey }) => {
     const [rows, setRows] = useState(null);
+    const [claims, setClaims] = useState([]); // v1.93.0 — members' "I have paid" to confirm
     const [error, setError] = useState(null);
     const [goalFilter, setGoalFilter] = useState('');
     useEffect(() => {
         capitalGoalCallsAPI.getPendingPledges()
             .then(r => setRows(r.data.data || []))
             .catch(err => setError(getErrorMessage(err)));
+        capitalGoalCallsAPI.getClaims('WAITING').then(r => setClaims(r.data.data || [])).catch(() => setClaims([]));
     }, [reloadKey]);
     if (error) return <ErrorMessage message={error} />;
     if (!rows) return <div className="card text-sm text-gray-400">Loading...</div>;
@@ -543,12 +545,30 @@ const ApprovalsPanel = ({ reloadKey }) => {
     const totals = {};
     for (const r of shown) totals[r.currency_code] = (totals[r.currency_code] || 0) + (parseFloat(r.pledged_amount) - parseFloat(r.amount_settled || 0));
     return (
+        <div className="space-y-4">
+        {claims.length > 0 && (
+            <div className="card border border-amber-200">
+                <h3 className="section-title mb-1">Members say they paid ({claims.length})</h3>
+                <p className="text-xs text-gray-400 mb-3">Check each in the account, then open the month to confirm (records the payment) or decline it.</p>
+                <ul className="divide-y divide-gray-50 text-sm">
+                    {claims.map(c => (
+                        <li key={c.id} className="py-2 flex flex-wrap items-center gap-3">
+                            <span className="font-medium min-w-[8rem]">{c.member_name}</span>
+                            <span className="whitespace-nowrap">{money(c.amount, c.currency_code)}</span>
+                            <span className="text-gray-500 whitespace-nowrap">paid {formatDate(c.paid_date)}{c.payment_reference ? ` · ${c.payment_reference}` : ''}</span>
+                            <span className="text-xs text-gray-400 flex-1">{c.goal_title} — {c.period}{c.iteration === 2 ? ' (round 2)' : ''} · {c.pledge_reference}</span>
+                            <Link to={`/capital-goals/monthly-calls/${c.monthly_call_id}#approvals`} className="btn-secondary text-xs">Open to confirm</Link>
+                        </li>
+                    ))}
+                </ul>
+            </div>
+        )}
         <div className="card">
             <div className="flex items-start justify-between gap-3 flex-wrap mb-3">
                 <div>
-                    <h3 className="section-title">Pledges awaiting approval ({shown.length})</h3>
+                    <h3 className="section-title">Accepted pledges still to be paid ({shown.length})</h3>
                     <p className="text-xs text-gray-400 mt-0.5">
-                        Still to be paid/approved: {Object.entries(totals).map(([c, v]) => money(v, c)).join(' + ') || '—'}.
+                        Still to be paid: {Object.entries(totals).map(([c, v]) => money(v, c)).join(' + ') || '—'}.
                         Open one to record the payment against it.
                     </p>
                 </div>
@@ -562,6 +582,7 @@ const ApprovalsPanel = ({ reloadKey }) => {
             {shown.length === 0
                 ? <p className="text-sm text-gray-400 py-4 text-center">Nothing waiting for approval.</p>
                 : <ApprovalRows rows={shown} />}
+        </div>
         </div>
     );
 };
@@ -580,14 +601,21 @@ const RulesPanel = ({ overview, isAdmin }) => {
                     <em> primary</em> goal (the year's general capital) and may have any number of <em>secondary</em> goals —
                     a secondary goal can raise money for one particular investment.</li>
                 <li><strong>Monthly calls.</strong> The target is split evenly into months. Each month every shareholder is
-                    asked to pledge — the suggested equal share is shown, but any amount (even zero) is allowed.</li>
-                <li><strong>Paying.</strong> Pay into the company account as usual. The Treasurer records the payment
-                    against your pledge; only approved payments count towards the goal.</li>
+                    asked to pledge — the equal share is shown, but any amount (even zero) is allowed.</li>
+                <li><strong>Accepted and reserved.</strong> A pledge is accepted at once up to the equal share — that is what you
+                    owe by the deadline. Anything above it is <em>reserved for round 2</em>. The Treasurer can reject a pledge;
+                    a rejected pledge is dropped (nothing owed, no fine).</li>
+                <li><strong>Paying.</strong> Pay into the company account as usual and press <em>I have paid</em> on your pledge;
+                    the Treasurer confirms it once the money is seen (or records the payment directly, or picks your pledge when
+                    recording your contribution). Only recorded payments count towards the goal.</li>
                 <li><strong>Deadlines and fines.</strong> A first-round pledge paid after the month's deadline is fined
                     <strong> {f.within_grace_pct ?? 5}%</strong> of the late amount if it is up to {g} days late, and
                     <strong> {f.after_grace_pct ?? 10}%</strong> after that. Second-round (remaining balance) pledges are never fined.</li>
-                <li><strong>Round 2.</strong> If a month is not met by its deadline, members who pledged above the equal share may
-                    pledge again for the remaining balance.</li>
+                <li><strong>Round 2.</strong> If a month is not met by its deadline, what is still short (with any shortfall carried
+                    from earlier months) is asked of the members who reserved something, in proportion to their reserves and never
+                    more than each one reserved. Nobody pledges again. If the month was met in round 1, the reserves are not needed.</li>
+                <li><strong>Pardons.</strong> A fine (for example for a late payment) can be pardoned by a Treasurer, Assistant
+                    Treasurer, Admin or Director — never their own — with a reason; it stays on record as pardoned.</li>
                 <li><strong>Everyone can see</strong> who pledged and paid how much (Pledgers tab of each goal), so the
                     raising is open and fair.</li>
                 <li><strong>Goal money into an investment.</strong> For a secondary goal tied to an investment, a Director moves

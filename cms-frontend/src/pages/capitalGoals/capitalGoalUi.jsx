@@ -110,7 +110,8 @@ export const PledgeModal = ({ isOpen, onClose, onSuccess, target, currencies }) 
 
     useEffect(() => {
         if (isOpen && target) {
-            setAmount(isEdit ? String(target.pledged_amount) : (target.baseline != null ? String(target.baseline) : ''));
+            // v1.93.0 — editing shows what was offered (pledged), not only the accepted part
+            setAmount(isEdit ? String(target.offered_amount ?? target.pledged_amount) : (target.baseline != null ? String(target.baseline) : ''));
             // v1.78.0 — a new pledge starts in the goal's own currency
             // (the usual case); any other active currency can be chosen.
             const goalCurrency = !isEdit && target.currency_code
@@ -165,15 +166,28 @@ export const PledgeModal = ({ isOpen, onClose, onSuccess, target, currencies }) 
                             ? `${target.goal_title} — ${target.period}`
                             : `${target.goal_title} — ${target.period}${target.iteration === 2 ? ' (Iteration 2)' : ''}`}
                     </p>
-                    {!isEdit && target.iteration === 1 && target.baseline != null && (
-                        <p className="text-xs text-gray-400 bg-gray-50 rounded-lg px-3 py-2 mb-4">
-                            Suggested equal share for this month: <strong>{formatNumber(target.baseline)}</strong>.
-                            Enter this amount if you're happy to contribute your equal share, less if you'd like to
-                            contribute less, more if you'd like to contribute more, or zero if you don't wish to
-                            make a call this month — none of these are penalized. Only a pledge you commit to and
-                            then fail to pay by the deadline can attract a late fine.
-                        </p>
-                    )}
+                    {(isEdit ? target.baseline_amount_snapshot != null : target.iteration === 1 && target.baseline != null) && (() => {
+                        // v1.93.0 — accepted at once up to the equal share; the rest reserved for round 2
+                        const share = parseFloat(isEdit ? target.baseline_amount_snapshot : target.baseline);
+                        const a = parseFloat(amount) || 0;
+                        const accepted = Math.min(a, share);
+                        const reserved = Math.max(0, a - share);
+                        return (
+                            <div className="text-xs text-gray-500 bg-gray-50 rounded-lg px-3 py-2 mb-4 space-y-1">
+                                <p>Equal share for this month: <strong>{formatNumber(share)}</strong>. Pledge the equal share, less, more,
+                                    or zero — none of these is penalized.</p>
+                                <p>Your pledge is <strong>accepted at once up to the equal share</strong> — that is what you owe by the deadline
+                                    (a late payment can attract a fine). Anything above it is <strong>reserved for round 2</strong>: it is only
+                                    asked for if the month falls short, shared among those with a reserve, and no fine applies to it.</p>
+                                {a > 0 && (
+                                    <p className="text-gray-700">
+                                        Accepted: <strong>{formatNumber(accepted)}</strong>
+                                        {reserved > 0 && <> · Reserved for round 2: <strong>{formatNumber(reserved)}</strong></>}
+                                    </p>
+                                )}
+                            </div>
+                        );
+                    })()}
                     {!isEdit && target.iteration === 2 && (
                         <p className="text-xs text-gray-400 bg-gray-50 rounded-lg px-3 py-2 mb-4">
                             This is a second-round call on the remaining balance after the first deadline passed
@@ -457,6 +471,99 @@ export const CapitalGoalsDashboardSection = ({ title = 'Capital goals', onOvervi
                 target={pledgeTarget}
                 currencies={currencies}
             />
+        </div>
+    );
+};
+
+// ============================================================
+// v1.93.0 — "I HAVE PAID" (the member)
+// The member says a payment was made; the Treasurer confirms it once it is
+// seen in the account (it is then recorded like any payment), or declines
+// it with a reason.
+// ============================================================
+export const PAY_METHODS = [
+    ['BANK_TRANSFER', 'Bank transfer'], ['MOBILE_MONEY', 'Mobile money'], ['CASH', 'Cash'], ['CHEQUE', 'Cheque'], ['OTHER', 'Other'],
+];
+export const payMethodLabel = (m) => (PAY_METHODS.find(([k]) => k === m) || [m, m])[1];
+
+export const ClaimPaidModal = ({ isOpen, onClose, onSuccess, pledge }) => {
+    const [amount, setAmount] = useState('');
+    const [paidDate, setPaidDate] = useState('');
+    const [method, setMethod] = useState('BANK_TRANSFER');
+    const [reference, setReference] = useState('');
+    const [note, setNote] = useState('');
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState(null);
+    useEffect(() => {
+        if (isOpen && pledge) {
+            const owed = parseFloat(pledge.pledged_amount) - parseFloat(pledge.amount_settled || 0);
+            setAmount(owed > 0 ? owed.toFixed(2) : '');
+            setPaidDate(new Date().toISOString().slice(0, 10));
+            setMethod('BANK_TRANSFER'); setReference(''); setNote(''); setError(null);
+        }
+    }, [isOpen, pledge]);
+    if (!isOpen || !pledge) return null;
+    const owed = parseFloat(pledge.pledged_amount) - parseFloat(pledge.amount_settled || 0);
+    const submit = async (e) => {
+        e.preventDefault();
+        setLoading(true); setError(null);
+        try {
+            await capitalGoalCallsAPI.claimPaid(pledge.id, {
+                amount: parseFloat(amount), paid_date: paidDate, method,
+                payment_reference: reference.trim() || undefined, note: note.trim() || undefined,
+            });
+            onSuccess(); onClose();
+        } catch (err) { setError(getErrorMessage(err)); } finally { setLoading(false); }
+    };
+    return (
+        <div className="fixed inset-0 z-50 overflow-y-auto">
+            <div className="fixed inset-0 bg-black bg-opacity-40" onClick={onClose} />
+            <div className="flex min-h-full items-center justify-center p-4">
+                <div className="relative bg-white dark:bg-gray-900 rounded-xl shadow-xl max-w-md w-full p-6">
+                    <h2 className="text-lg font-semibold mb-1">I have paid</h2>
+                    <p className="text-sm text-gray-500 mb-4">
+                        {pledge.goal_title} — {pledge.period}{pledge.iteration === 2 ? ' (round 2)' : ''} · pledge {pledge.reference_code} ·
+                        still owed {formatNumber(owed)} {pledge.currency_code}. The Treasurer confirms it once the money is seen in the
+                        account; until then it shows as waiting.
+                    </p>
+                    {error && <div className="mb-4"><ErrorMessage message={error} onDismiss={() => setError(null)} /></div>}
+                    <form onSubmit={submit} className="space-y-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                                <label className="label" htmlFor="claim-amount">Amount paid ({pledge.currency_code}) *</label>
+                                <input id="claim-amount" type="number" className="input" value={amount} min="0.01" step="0.01"
+                                    max={owed.toFixed(2)} onChange={e => setAmount(e.target.value)} required />
+                            </div>
+                            <div>
+                                <label className="label" htmlFor="claim-date">Date paid *</label>
+                                <input id="claim-date" type="date" className="input" value={paidDate}
+                                    max={new Date().toISOString().slice(0, 10)} onChange={e => setPaidDate(e.target.value)} required />
+                            </div>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                                <label className="label" htmlFor="claim-method">How *</label>
+                                <select id="claim-method" className="input" value={method} onChange={e => setMethod(e.target.value)}>
+                                    {PAY_METHODS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="label" htmlFor="claim-ref">Transaction / receipt no.</label>
+                                <input id="claim-ref" className="input" value={reference} maxLength={120}
+                                    onChange={e => setReference(e.target.value)} placeholder="e.g. bank or mobile money ID" />
+                            </div>
+                        </div>
+                        <div>
+                            <label className="label" htmlFor="claim-note">Note</label>
+                            <textarea id="claim-note" className="input" rows={2} value={note} onChange={e => setNote(e.target.value)} />
+                        </div>
+                        <div className="flex justify-end gap-3 pt-2">
+                            <button type="button" onClick={onClose} className="btn-secondary">Cancel</button>
+                            <button type="submit" disabled={loading} className="btn-primary">{loading ? 'Sending...' : 'Tell the Treasurer'}</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
         </div>
     );
 };

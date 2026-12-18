@@ -1,4 +1,4 @@
-# Updating to v1.84.0 + v1.85.0 + v1.85.1 + v1.85.2 + v1.86.0 + v1.86.1 + v1.86.2 + v1.87.0 + v1.87.1 + v1.88.0 + v1.89.0 + v1.90.0 + v1.90.1 + v1.91.0 + v1.92.0 — step by step
+# Updating to v1.84.0 + v1.85.0 + v1.85.1 + v1.85.2 + v1.86.0 + v1.86.1 + v1.86.2 + v1.87.0 + v1.87.1 + v1.88.0 + v1.89.0 + v1.90.0 + v1.90.1 + v1.91.0 + v1.92.0 + v1.93.0 — step by step
 
 This covers **your computer (local)** first, then **both online companies**. Do the local part first: if something goes wrong there, nothing online is affected.
 
@@ -57,6 +57,12 @@ The versions:
   - Documents no longer say "Generated: …" or "CONFIDENTIAL — For authorised members only". Instead, like a German business letter, they carry an information block (Our reference · Document No. · Document ID · Date) with a **QR code**, the codes down the left margin of every page, and fold / punch marks.
   - Scanning the QR code (or typing the code into the search box) opens the record in the system.
   - Every document — the meeting and resolution documents too — can be printed **for signing by hand**: blank signature lines, tick boxes for Agree / Disagree, no stamp.
+- **v1.93.0** (database change)
+  - **Pledges:** a round-1 pledge is accepted by the system at once up to the equal share — that is what is owed by the deadline. Anything above is **reserved for round 2**. A rejected pledge is dropped (nothing owed, no fine).
+  - **Round 2** asks the reserves for what is still short, in proportion to each reserve; nobody pledges again. If the month is met, the reserves are released.
+  - **"I have paid"** for members; the Treasurer confirms (records the payment) or declines with a reason. **Record Contribution** can pick the pledge it pays.
+  - **Any fine can be pardoned** (Treasurer, Assistant Treasurer, Admin, Director — not their own), with a reason; it stays listed as Pardoned.
+  - **Earlier money without a pledge** can be put on a member's pledges (goal › Contributions › Put on pledges…) — no new entry in the books, no fine.
 
 > Safety rules
 > - Paste the Render database URL only into your own terminal. Never paste it into a chat or a document.
@@ -78,14 +84,14 @@ In File Explorer, open `company management system\cms`, click the address bar, t
 node update_live_database.js
 ```
 - With no `--url`, it uses the database in `cms\.env` (your local one).
-- It prints the **database name** it reached, then a list of versions. Expect **1.84.0**, **1.85.0**, **1.86.0**, **1.87.0**, **1.88.0**, **1.89.0**, **1.90.0** and **1.91.0** to show as *missing* (only the ones you have not done yet).
+- It prints the **database name** it reached, then a list of versions. Expect **1.84.0**, **1.85.0**, **1.86.0**, **1.87.0**, **1.88.0**, **1.89.0**, **1.90.0**, **1.91.0** and **1.93.0** to show as *missing* (only the ones you have not done yet).
 - Write down the database name.
 
 ### A4. Apply the missing updates
 ```
 node update_live_database.js --apply --confirm=<the database name from A3>
 ```
-It should end with **"Database is now at 1.92.0."** Running it again only says "up to date".
+It should end with **"Database is now at 1.93.0."** Running it again only says "up to date".
 
 #### A4a. If it stops with "must be owner of table …" (local only)
 **Why:** some tables or functions in your local database were created by the PostgreSQL administrator account (`postgres`), for example when a file was run in pgAdmin. The system connects as the user in `cms\.env` (`DB_USER`), and PostgreSQL only lets a table's owner change it. Nothing was saved by the failed step.
@@ -106,7 +112,7 @@ It should end with **"Database is now at 1.92.0."** Running it again only says "
    ```
    node update_live_database.js --apply --confirm=<the database name from A3>
    ```
-   It carries on from where it stopped, and must end with "Database is now at 1.92.0."
+   It carries on from where it stopped, and must end with "Database is now at 1.93.0."
 
 If your administrator account is not called `postgres`, add `--admin=<its name>` to both commands. The online (Render) databases do not need this step.
 
@@ -246,6 +252,13 @@ Start the backend and frontend the way you normally do (for example `npm run dev
     - Above the page, click **For signing by hand**: the signatures, their dates and codes become blank lines (empty boxes in tables), the stamp is gone. On a written resolution the Decision column shows ☐ Agree ☐ Disagree. **Download PDF**: the file name ends in "- for signing by hand". **Electronic copy** goes back.
     - **Office › Meetings** › a meeting › any document › **Preview**: the same two choices.
     - Scan the QR code with a phone (local: only on this computer, since the address is `localhost`), or type the Document ID from the margin into the search box at the top: it shows under **Code on a document**; click it and the document opens.
+21. **v1.93.0 checks** (three people help: a member, the Treasurer, and a Director):
+    - As a member, **Capital goals › My pledges › Make Pledge** on the open month: type more than the equal share. The form shows *Accepted* (the equal share) and *Reserved for round 2*. Submit: the message says what was accepted and reserved, and the pledge shows "1,500 → 1,000 EUR · 500 reserved for round 2" with status **Accepted**.
+    - On that pledge click **I have paid** (amount, date, how, transaction no.). It shows "waiting for the Treasurer".
+    - As the Treasurer, **Capital goals › Approvals**: "Members say they paid" lists it. Open the month, **Confirm "I have paid"…**, choose the account, **Confirm and record**. The pledge shows Fulfilled (or Part paid) and the contribution appears under Transactions.
+    - **Transactions › Record Contribution**: choose a member with an open pledge — **This pays a pledge** lists it. Record a small amount: the pledge's Paid goes up.
+    - **Fines › All Fines**: on someone else's outstanding fine click **Pardon…**, give a reason. It shows **Pardoned** with the reason, your name and the date. On your own fine there is no Pardon button.
+    - **Capital goals › the goal › Contributions**: a contribution with money "without a pledge" has **Put on pledges…** — put it on a month, give the reason. The amount moves from "Without a pledge" to "Paid a pledge"; no fine appears.
 
 If all of that works, go online.
 
@@ -269,7 +282,7 @@ Use that URL in place of `"…"` below. Keep the quotes.
 node update_live_database.js --url "…"
 node update_live_database.js --url "…" --apply --confirm=<database name it printed>
 ```
-It must end with "Database is now at 1.92.0."
+It must end with "Database is now at 1.93.0."
 
 ### B4. Fixed rate (only if that company still shows the yellow banner)
 ```
@@ -306,18 +319,18 @@ Use the **other** database's URL.
 With **GitHub Desktop**:
 1. Open the repository.
 2. Check the list of changed files.
-3. Write the summary `v1.91.0 + v1.92.0 — URA return line by line, profile saved on purpose, PDFs online; codes and QR codes on documents, printing for signing by hand` (one commit for both, since neither is committed yet; if you already committed v1.91.0, use only the v1.92.0 part).
+3. Write the summary `v1.93.0 — pledges accepted up to the equal share, round 2 from the reserves, I have paid, fine pardons, earlier money on pledges`.
 4. Click **Commit to main**, then **Push origin**.
 
 Or in a terminal at the project folder:
 ```
 git add -A
-git commit -m "v1.91.0 + v1.92.0 — URA return line by line, profile saved on purpose, PDFs online; codes and QR codes on documents, printing for signing by hand"
+git commit -m "v1.93.0 — pledges accepted up to the equal share, round 2 from the reserves, I have paid, fine pardons, earlier money on pledges"
 git push
 ```
 
 ### C2. Wait for Render
-Every service (both backends and both frontends) redeploys by itself. Wait until each one shows **Live** in the Render dashboard. The version shown at the bottom of the menu becomes **1.92.0**.
+Every service (both backends and both frontends) redeploys by itself. Wait until each one shows **Live** in the Render dashboard. The version shown at the bottom of the menu becomes **1.93.0**.
 
 ### C3. Check each backend's Build Command (v1.91.0)
 In the Render dashboard, open each **backend** (company 1 and company 2) › **Settings › Build Command**. It must read:
@@ -354,7 +367,12 @@ If it still says only `npm install`, paste the line above, **Save**, then **Manu
     2. The FY2025/26 computation now claims the start-up costs at 25% a year, which changes the chargeable income. If that year is already **Prepared**, a Director clicks **Send back**, and the Treasurer prepares it again so the approved figures include the change.
     3. Everyone named on the worksheet's **Sec D** as *missing* adds their TIN under **My Profile › Personal details** (they are reminded automatically).
 12. **v1.92.0:** open one document online, scan its QR code with a phone and check that it opens that company's own system at the right record. Tell the members: to sign on paper, open the document, choose **For signing by hand**, print and sign; keep the signed paper (or a scan of it) with the company's records — the codes in its margin match it to the record in the system.
-13. **Settings › Maintenance:** turn it off.
+13. **v1.93.0:**
+    1. **Capital goals › the open month:** check the pledges — each shows Pledged, Accepted and Reserved. The pledges of the month still in round 1 were converted by the update (accepted up to the equal share, the rest reserved); months already past round 1 are unchanged.
+    2. **Earlier money:** for each goal open **Contributions** and use **Put on pledges…** for money that was meant for a pledge but shows "without a pledge".
+    3. **Fines:** pardon the fines that should not stand (with the reason) — they stay listed as Pardoned.
+    4. Tell the members: pay as usual and press **I have paid** on the pledge; pledging above the equal share reserves the rest for round 2.
+14. **Settings › Maintenance:** turn it off.
 
 ## Part E — Afterwards, with URSB
 1. For every allotment marked **"Rate correction"**, file the return of allotment with URSB.

@@ -407,6 +407,14 @@ const submitPledge = async (client, {
     if (iteration === 1) {
         baseline = await computeIteration1Baseline(client, monthlyCall);
     } else {
+        // v1.93.0 — round 2 is made from the members' reserves; nobody
+        // pledges again (the reserve is asked for automatically).
+        if (monthlyCall.round2_from_reserves) {
+            throw createError.badRequest(
+                'Round 2 of this month is made from the amounts members reserved in round 1 — there is nothing to pledge. ' +
+                'If part of your reserve was asked for, it shows under My pledges.'
+            );
+        }
         const eligible = await getIteration2EligibleUserIds(client, monthlyCallId);
         if (!eligible.includes(userId)) {
             throw createError.forbidden(
@@ -421,13 +429,24 @@ const submitPledge = async (client, {
         client, MODULE_CODES.CAPITAL_GOAL, 'CALL', 'capital_goal_pledges', userId
     );
 
+    // v1.93.0 — accepted by the system at once, up to the equal share
+    // (converted into the pledge's own currency); the rest is reserved
+    // for round 2. The Treasurer can still reject it until something is
+    // paid.
+    const offered = round4(parseFloat(pledgedAmount));
+    const split = iteration === 1
+        ? await splitOffer(client, { offered, baselineGoal: baseline, currencyId, goalId: monthlyCall.capital_goal_id })
+        : { accepted: offered, reserved: 0, baselineInPledgeCurrency: baseline };
+
     const result = await client.query(`
         INSERT INTO capital_goal_pledges (
             reference_id, monthly_call_id, user_id, iteration, currency_id,
-            pledged_amount, baseline_amount_snapshot, status
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'PENDING')
+            pledged_amount, baseline_amount_snapshot, status,
+            offered_amount, reserved_amount, reserve_status, accepted_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'PENDING', $8, $9, $10, NOW())
         RETURNING *
-    `, [referenceId, monthlyCallId, userId, iteration, currencyId, pledgedAmount, baseline]);
+    `, [referenceId, monthlyCallId, userId, iteration, currencyId, split.accepted, baseline,
+        offered, split.reserved, split.reserved > 0 ? 'HELD' : null]);
 
     const pledge = result.rows[0];
     await linkReferenceToRecord(client, referenceId, pledge.id);
@@ -435,12 +454,50 @@ const submitPledge = async (client, {
     await logAction(userId, ACTIONS.CAPITAL_GOAL_CALL_PLEDGE_SUBMITTED, MODULES.FINANCE, {
         recordType: 'capital_goal_pledges',
         recordId:   pledge.id,
-        newValues:  { monthlyCallId, iteration, pledgedAmount, baseline },
-        description: `Capital goal call pledge submitted: ${referenceCode} (${pledgedAmount}, iteration ${iteration})`,
+        newValues:  { monthlyCallId, iteration, offered, accepted: split.accepted, reserved: split.reserved, baseline },
+        description: `Capital goal call pledge submitted: ${referenceCode} (offered ${offered}, accepted ${split.accepted}` +
+            `${split.reserved > 0 ? `, reserved ${split.reserved} for round 2` : ''}, iteration ${iteration})`,
         client,
     });
 
-    return { pledge, referenceCode, baseline };
+    notify({
+        userId,
+        type:       'CAPITAL_GOAL_CALL_PLEDGE_ACCEPTED',
+        title:      `Your pledge for ${monthlyCall.period} was accepted`,
+        body:       `${split.accepted} accepted (the equal share is ${round2(split.baselineInPledgeCurrency)})` +
+            (split.reserved > 0 ? `; ${split.reserved} is reserved for round 2 and is only asked for if the month falls short.` : '.') +
+            ` Please pay the accepted amount by ${normalizeDateInput(monthlyCall.iteration1_deadline)}. Reference: ${referenceCode}.`,
+        link:       '/capital-goals?tab=mine',
+        module:     'FINANCE',
+        recordType: 'capital_goal_pledges',
+        recordId:   pledge.id,
+    });
+
+    return { pledge, referenceCode, baseline, accepted: split.accepted, reserved: split.reserved };
+};
+
+// ============================================================
+// v1.93.0 — SPLIT AN OFFER INTO ACCEPTED + RESERVED
+// The equal share (baseline) is in the goal's currency; a pledge may be
+// in another currency, so the share is converted at today's rate. If no
+// rate exists the whole offer is accepted (never silently dropped).
+// ============================================================
+const round4 = (n) => Math.round((Number(n) + Number.EPSILON) * 10000) / 10000;
+const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+const splitOffer = async (client, { offered, baselineGoal, currencyId, goalId }) => {
+    const g = await client.query('SELECT currency_id FROM capital_goals WHERE id = $1', [goalId]);
+    let share = parseFloat(baselineGoal);
+    if (g.rows.length && g.rows[0].currency_id !== currencyId) {
+        try {
+            const rate = await getExchangeRateOn(client, g.rows[0].currency_id, currencyId, new Date().toISOString().slice(0, 10));
+            share = share * rate;
+        } catch {
+            return { accepted: offered, reserved: 0, baselineInPledgeCurrency: share };
+        }
+    }
+    share = round2(share);
+    const accepted = round4(Math.min(offered, share));
+    return { accepted, reserved: round4(Math.max(0, offered - accepted)), baselineInPledgeCurrency: share };
 };
 
 // ============================================================
@@ -462,14 +519,39 @@ const editPledge = async (client, { pledgeId, userId, pledgedAmount, currencyId 
     if (pledge.status === 'REJECTED') {
         throw createError.badRequest('This pledge was rejected and can no longer be edited');
     }
+    if (pledge.status === 'PARDONED') {
+        throw createError.badRequest('This pledge was pardoned and can no longer be edited');
+    }
+
+    // v1.93.0 — a round-1 pledge is accepted again up to the equal share,
+    // the rest reserved (only while round 1 is still open).
+    const callRow = await client.query('SELECT * FROM capital_goal_monthly_calls WHERE id = $1', [pledge.monthly_call_id]);
+    const call = callRow.rows[0];
+    if (pledge.iteration === 1 && call && call.status !== 'ITERATION_1') {
+        throw createError.badRequest('Round 1 of this month is over — the pledge can no longer be changed.');
+    }
+    if (pledge.source_pledge_id) {
+        throw createError.badRequest('This round-2 amount was asked for from your reserve and cannot be changed.');
+    }
+    const newOffered = pledgedAmount === undefined || pledgedAmount === null
+        ? parseFloat(pledge.offered_amount ?? pledge.pledged_amount) : round4(parseFloat(pledgedAmount));
+    const newCurrency = currencyId || pledge.currency_id;
+    const split = pledge.iteration === 1
+        ? await splitOffer(client, { offered: newOffered, baselineGoal: pledge.baseline_amount_snapshot, currencyId: newCurrency, goalId: call.capital_goal_id })
+        : { accepted: newOffered, reserved: 0 };
 
     const updated = await client.query(`
         UPDATE capital_goal_pledges
-        SET    pledged_amount = COALESCE($1, pledged_amount),
-               currency_id    = COALESCE($2, currency_id)
+        SET    pledged_amount  = $1,
+               currency_id     = $2,
+               offered_amount  = $4,
+               reserved_amount = $5,
+               reserve_status  = $6,
+               accepted_at     = NOW(),
+               accepted_by     = NULL
         WHERE  id = $3
         RETURNING *
-    `, [pledgedAmount ?? null, currencyId || null, pledgeId]);
+    `, [split.accepted, newCurrency, pledgeId, newOffered, split.reserved, split.reserved > 0 ? 'HELD' : null]);
 
     await logAction(userId, ACTIONS.CAPITAL_GOAL_CALL_PLEDGE_EDITED, MODULES.FINANCE, {
         recordType: 'capital_goal_pledges',
@@ -500,10 +582,17 @@ const rejectPledge = async (client, { pledgeId, reviewedBy, reviewNotes }) => {
 
     const updated = await client.query(`
         UPDATE capital_goal_pledges
-        SET    status = 'REJECTED', reviewed_by = $1, reviewed_at = NOW(), review_notes = $2
+        SET    status = 'REJECTED', reviewed_by = $1, reviewed_at = NOW(), review_notes = $2,
+               reserve_status = CASE WHEN reserve_status = 'HELD' THEN 'RELEASED' ELSE reserve_status END
         WHERE  id = $3
         RETURNING *
     `, [reviewedBy, reviewNotes || null, pledgeId]);
+    // v1.93.0 — a rejected pledge is dropped: nothing owed, no fine; a
+    // waiting "I have paid" on it is declined with the same reason.
+    await client.query(`
+        UPDATE capital_goal_payment_claims SET status = 'DECLINED', decided_by = $2, decided_at = NOW(),
+               decline_reason = 'The pledge was rejected' || COALESCE(': ' || $3, '')
+        WHERE  pledge_id = $1 AND status = 'WAITING'`, [pledgeId, reviewedBy, reviewNotes || null]).catch(() => {});
 
     await logAction(reviewedBy, ACTIONS.CAPITAL_GOAL_CALL_PLEDGE_REJECTED, MODULES.FINANCE, {
         recordType: 'capital_goal_pledges',
@@ -567,10 +656,14 @@ const shouldCapToBaseline = async (client, monthlyCallId) => {
 const settleApprovedContributionIntoPledge = async (client, {
     pledge, monthlyCall, capitalGoal, amount, transactionId, contributionId,
     accountId, effectiveDate, approvedByUserId, notes, skipBaselineCap,
+    isAllocation = false, allocationReason = null, // v1.93.0 — earlier money allocated: no fine, no notice of a new payment
 }) => {
     const requestedAmount = parseFloat(amount);
 
-    if (pledge.iteration === 1 && !skipBaselineCap) {
+    // v1.93.0 — a pledge is accepted up to the equal share when it is
+    // made, so the old "cap everyone once everyone has pledged" check is
+    // no longer needed: what can be paid is simply what was accepted.
+    if (pledge.iteration === 1 && !skipBaselineCap && !pledge.accepted_at) {
         const capped = await shouldCapToBaseline(client, pledge.monthly_call_id);
         if (capped) {
             const cap = parseFloat(pledge.baseline_amount_snapshot);
@@ -591,7 +684,7 @@ const settleApprovedContributionIntoPledge = async (client, {
     // contribution that happened to settle this pledge automatically.
     let isLate = false;
     let daysLate = null;
-    if (pledge.iteration === 1) {
+    if (pledge.iteration === 1 && !isAllocation) {
         daysLate = daysBetween(monthlyCall.iteration1_deadline, effectiveDate);
         isLate = daysLate > 0;
     }
@@ -603,12 +696,13 @@ const settleApprovedContributionIntoPledge = async (client, {
         INSERT INTO capital_goal_pledge_payments (
             pledge_id, amount, account_id, transaction_id, shareholder_contribution_id,
             converted_amount_goal_currency, exchange_rate_to_goal_currency,
-            is_late, days_late, approved_by, notes
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+            is_late, days_late, approved_by, notes${isAllocation ? ', is_allocation, allocation_reason' : ''}
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11${isAllocation ? ', TRUE, $12' : ''})
         RETURNING id
     `, [
         pledge.id, requestedAmount, accountId, transactionId, contributionId,
         convertedAmount, rate, isLate, daysLate, approvedByUserId, notes || null,
+        ...(isAllocation ? [allocationReason] : []),
     ]);
     const paymentId = paymentResult.rows[0].id;
 
@@ -691,7 +785,7 @@ const settleApprovedContributionIntoPledge = async (client, {
         client,
     });
 
-    notify({
+    if (!isAllocation) notify({
         userId:     pledge.user_id,
         type:       'CAPITAL_GOAL_CALL_PAYMENT_APPROVED',
         title:      'Your capital call payment was recorded',
@@ -846,7 +940,14 @@ const approvePledgePayment = async (client, {
 const attributeDirectContributionToPrimaryGoal = async (client, {
     contributorId, amount, contributionDate, accountId, accountCurrencyId,
     transactionId, contributionId, approvedByUserId, capitalGoalId = null,
+    pledgeId = null, // v1.93.0 — "the treasurer can pick one's pledge" when recording the contribution
 }) => {
+    if (pledgeId) {
+        return settleContributionIntoChosenPledge(client, {
+            pledgeId, contributorId, amount, contributionDate, accountId, accountCurrencyId,
+            transactionId, contributionId, approvedByUserId,
+        });
+    }
     // ------------------------------------------------------------
     // v1.90.0 — "if a person contributes outside pledges (did not pledge
     // but contributed), this section should show that instead of
@@ -927,6 +1028,59 @@ const attributeDirectContributionToPrimaryGoal = async (client, {
         }
     }
     return { capitalGoalId: capitalGoal.id, monthlyCallId: monthlyCall.id, period: monthlyCall.period, settlements, withoutPledge: remaining };
+};
+
+// ============================================================
+// v1.93.0 — A CONTRIBUTION THAT PAYS A CHOSEN PLEDGE
+// Record Contribution › "This pays a pledge". The pledge must be the
+// contributor's, still owed and in the currency of the receiving
+// account; the contribution belongs to the pledge's goal. Paid up to
+// what is still owed on the pledge (the rest stays "without a pledge");
+// lateness and fines exactly as for any payment of that pledge.
+// checkChosenPledge is called first by the controller, so a wrong
+// choice is refused before anything is recorded.
+// ============================================================
+const checkChosenPledge = async (client, { pledgeId, contributorId, accountCurrencyId }) => {
+    const r = await client.query(`
+        SELECT p.*, mc.capital_goal_id, mc.period, cur.code AS currency_code, rr.reference_code
+        FROM   capital_goal_pledges p
+        JOIN   capital_goal_monthly_calls mc ON mc.id = p.monthly_call_id
+        JOIN   currencies cur ON cur.id = p.currency_id
+        JOIN   references_registry rr ON rr.id = p.reference_id
+        WHERE  p.id = $1`, [pledgeId]);
+    if (!r.rows.length) throw createError.badRequest('The pledge chosen does not exist.');
+    const p = r.rows[0];
+    if (p.user_id !== contributorId) throw createError.badRequest(`Pledge ${p.reference_code} belongs to someone else — choose one of the contributor's own pledges.`);
+    if (!['PENDING', 'PARTIAL'].includes(p.status)) throw createError.badRequest(`Pledge ${p.reference_code} is ${p.status.toLowerCase()} — nothing is owed on it.`);
+    if (accountCurrencyId && p.currency_id !== accountCurrencyId) {
+        throw createError.badRequest(`Pledge ${p.reference_code} is in ${p.currency_code}; the money must go into an account in ${p.currency_code}.`);
+    }
+    return p;
+};
+
+const settleContributionIntoChosenPledge = async (client, {
+    pledgeId, contributorId, amount, contributionDate, accountId, accountCurrencyId,
+    transactionId, contributionId, approvedByUserId,
+}) => {
+    const p = await checkChosenPledge(client, { pledgeId, contributorId, accountCurrencyId });
+    const pledge = (await client.query('SELECT * FROM capital_goal_pledges WHERE id = $1 FOR UPDATE', [pledgeId])).rows[0];
+    const monthlyCall = (await client.query('SELECT * FROM capital_goal_monthly_calls WHERE id = $1 FOR UPDATE', [pledge.monthly_call_id])).rows[0];
+    const capitalGoal = (await client.query('SELECT * FROM capital_goals WHERE id = $1', [monthlyCall.capital_goal_id])).rows[0];
+    if (contributionId && (await goalColumnReady(client))) {
+        await client.query('UPDATE shareholder_contributions SET capital_goal_id = $1 WHERE id = $2', [capitalGoal.id, contributionId]);
+    }
+    const owed = Math.max(0, parseFloat(pledge.pledged_amount) - parseFloat(pledge.amount_settled));
+    const apply = Math.min(parseFloat(amount), owed);
+    const settlements = [];
+    if (apply > 0.0001) {
+        settlements.push(await settleApprovedContributionIntoPledge(client, {
+            pledge, monthlyCall, capitalGoal, amount: apply, transactionId, contributionId, accountId,
+            effectiveDate: normalizeDateInput(contributionDate), approvedByUserId,
+            notes: `Paid with the contribution recorded for pledge ${p.reference_code}`, skipBaselineCap: true,
+        }));
+    }
+    return { capitalGoalId: capitalGoal.id, monthlyCallId: monthlyCall.id, period: monthlyCall.period, settlements,
+        pledgeId, paidOnPledge: apply, withoutPledge: round4(parseFloat(amount) - apply) };
 };
 
 // ============================================================
@@ -1073,12 +1227,35 @@ const processIteration1Deadline = async (client, monthlyCall) => {
     const { shortfall } = await getPeriodShortfall(client, monthlyCall);
     if (shortfall <= 0) {
         await client.query("UPDATE capital_goal_monthly_calls SET status = 'CLOSED' WHERE id = $1", [monthlyCall.id]);
+        await releaseReserves(client, monthlyCall, 'the month was met in round 1'); // v1.93.0
         return { opened: false, reason: 'target already met' };
     }
 
     const ctx = await computeIteration2Context(client, monthlyCall);
     const { iteration2_window_days } = await getFineSettings(client);
     const deadline2 = toISODate(addDaysUTC(monthlyCall.iteration1_deadline, iteration2_window_days));
+
+    // v1.93.0 — round 2 is made from the reserves: the shortfall (this
+    // month's + any carried forward) is asked of the members who reserved
+    // something, in proportion to their reserves, never more than each
+    // one reserved. Nobody pledges again.
+    if (await reservesReady(client)) {
+        await client.query(`
+            UPDATE capital_goal_monthly_calls
+            SET    status = 'ITERATION_2', iteration2_deadline = $1, round2_from_reserves = TRUE
+            WHERE  id = $2
+        `, [deadline2, monthlyCall.id]);
+        const called = await callReserves(client, monthlyCall, ctx.combinedTarget, deadline2);
+        await logAction(null, ACTIONS.CAPITAL_GOAL_CALL_ITERATION2_OPENED, MODULES.FINANCE, {
+            recordType: 'capital_goal_monthly_calls',
+            recordId:   monthlyCall.id,
+            description: `Round 2 opened for ${monthlyCall.period} from the reserves: short ${round2(ctx.combinedTarget)} ` +
+                `(own shortfall ${round2(ctx.ownShortfall)} + backlog ${round2(ctx.backlog)}); ` +
+                `${called.length} member(s) asked for ${round2(called.reduce((s, c) => s + c.calledGoal, 0))} in all`,
+            client,
+        });
+        return { opened: true, ...ctx, iteration2Deadline: deadline2, fromReserves: true, called };
+    }
 
     await client.query(`
         UPDATE capital_goal_monthly_calls
@@ -1107,6 +1284,90 @@ const processIteration1Deadline = async (client, monthlyCall) => {
     }
 
     return { opened: true, ...ctx, iteration2Deadline: deadline2 };
+};
+
+// ============================================================
+// v1.93.0 — RESERVES (what members pledged above the equal share)
+// ============================================================
+let reservesColumnCache = null;
+const reservesReady = async (client) => {
+    if (reservesColumnCache !== null) return reservesColumnCache;
+    const r = await client.query(`SELECT 1 FROM information_schema.columns WHERE table_name = 'capital_goal_pledges' AND column_name = 'reserved_amount'`);
+    reservesColumnCache = r.rows.length > 0;
+    return reservesColumnCache;
+};
+
+const heldReserves = async (client, monthlyCallId) => (await client.query(`
+    SELECT * FROM capital_goal_pledges
+    WHERE  monthly_call_id = $1 AND iteration = 1 AND reserve_status = 'HELD'
+    AND    status NOT IN ('REJECTED', 'PARDONED') AND reserved_amount > 0
+    ORDER  BY submitted_at, id
+    FOR UPDATE`, [monthlyCallId])).rows;
+
+const releaseReserves = async (client, monthlyCall, why) => {
+    if (!(await reservesReady(client))) return [];
+    const rows = await heldReserves(client, monthlyCall.id);
+    for (const p of rows) {
+        await client.query(`UPDATE capital_goal_pledges SET reserve_status = 'RELEASED' WHERE id = $1`, [p.id]);
+        notify({
+            userId: p.user_id, type: 'CAPITAL_GOAL_CALL_RESERVE_RELEASED',
+            title: `Your reserve for ${monthlyCall.period} is not needed`,
+            body: `${round2(parseFloat(p.reserved_amount))} you reserved for round 2 of ${monthlyCall.period} is not needed — ${why}. Nothing more is owed on it.`,
+            link: '/capital-goals?tab=mine', module: 'FINANCE', recordType: 'capital_goal_pledges', recordId: p.id,
+        });
+    }
+    return rows;
+};
+
+// Asks the reserves for `needGoal` (in the goal's currency), in
+// proportion to each reserve, each at most its own reserve. Each amount
+// asked for becomes a round-2 pledge (accepted at once, no late fine).
+const callReserves = async (client, monthlyCall, needGoal, deadline2) => {
+    const rows = await heldReserves(client, monthlyCall.id);
+    const goal = (await client.query('SELECT id, currency_id FROM capital_goals WHERE id = $1', [monthlyCall.capital_goal_id])).rows[0];
+    const asOf = normalizeDateInput(monthlyCall.iteration1_deadline);
+    const reserves = [];
+    for (const p of rows) {
+        let rate = 1; // pledge currency → goal currency
+        if (p.currency_id !== goal.currency_id) {
+            try { rate = await getExchangeRateOn(client, p.currency_id, goal.currency_id, asOf); } catch { continue; } // no rate: left out
+        }
+        reserves.push({ p, rate, goalValue: parseFloat(p.reserved_amount) * rate });
+    }
+    const totalGoal = reserves.reduce((s, r) => s + r.goalValue, 0);
+    const toCall = Math.min(Math.max(0, needGoal), totalGoal);
+    const called = [];
+    for (const r of reserves) {
+        const shareGoal = totalGoal > 0 ? toCall * (r.goalValue / totalGoal) : 0;
+        const amount = Math.min(parseFloat(r.p.reserved_amount), round2(shareGoal / r.rate));
+        if (amount < 0.01) {
+            await client.query(`UPDATE capital_goal_pledges SET reserve_status = 'RELEASED' WHERE id = $1`, [r.p.id]);
+            continue;
+        }
+        const exists = await client.query(
+            'SELECT id FROM capital_goal_pledges WHERE monthly_call_id = $1 AND user_id = $2 AND iteration = 2', [monthlyCall.id, r.p.user_id]);
+        if (exists.rows.length) continue; // already has a round-2 pledge (made before v1.93.0)
+        const { referenceId, referenceCode } = await generateReference(client, MODULE_CODES.CAPITAL_GOAL, 'CALL', 'capital_goal_pledges', r.p.user_id);
+        const ins = await client.query(`
+            INSERT INTO capital_goal_pledges (
+                reference_id, monthly_call_id, user_id, iteration, currency_id, pledged_amount, baseline_amount_snapshot,
+                status, offered_amount, accepted_at, source_pledge_id)
+            VALUES ($1, $2, $3, 2, $4, $5, $5, 'PENDING', $5, NOW(), $6) RETURNING id`,
+        [referenceId, monthlyCall.id, r.p.user_id, r.p.currency_id, amount, r.p.id]);
+        await linkReferenceToRecord(client, referenceId, ins.rows[0].id);
+        await client.query(`UPDATE capital_goal_pledges SET reserve_status = 'CALLED', reserve_called_amount = $2 WHERE id = $1`, [r.p.id, amount]);
+        const cur = (await client.query('SELECT code FROM currencies WHERE id = $1', [r.p.currency_id])).rows[0];
+        notify({
+            userId: r.p.user_id, type: 'CAPITAL_GOAL_CALL_RESERVE_CALLED',
+            title: `Round 2 for ${monthlyCall.period}: ${cur ? cur.code : ''} ${round2(amount)} of your reserve is needed`,
+            body: `${monthlyCall.period} fell short after round 1. Of the ${round2(parseFloat(r.p.reserved_amount))} you reserved, ` +
+                `${round2(amount)} is now asked for (shared among the members with a reserve, in proportion to their reserves). ` +
+                `Please pay it by ${deadline2}; no late fine applies in round 2. Reference: ${referenceCode}.`,
+            link: '/capital-goals?tab=mine', module: 'FINANCE', recordType: 'capital_goal_pledges', recordId: ins.rows[0].id,
+        });
+        called.push({ pledgeId: ins.rows[0].id, sourcePledgeId: r.p.id, userId: r.p.user_id, amount, calledGoal: amount * r.rate, referenceCode });
+    }
+    return called;
 };
 
 // Called once a monthly call's iteration-2 deadline has passed —
@@ -1303,6 +1564,8 @@ module.exports = {
     getHistoricalPeriodCollected,
     getHistoricalContributionsByUser,
     goalColumnReady, goalContributions, unpledgedForPeriod, // v1.90.0
+    splitOffer, releaseReserves, callReserves, reservesReady, checkChosenPledge, settleContributionIntoChosenPledge, // v1.93.0
+    allocateAcrossPeriodsOldestFirst,
     DEFAULT_FINE_SETTINGS,
     DEFAULT_CAPITAL_GOAL_SETTINGS,
 };

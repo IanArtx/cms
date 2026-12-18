@@ -38,7 +38,7 @@ const submitPledge = asyncHandler(async (req, res) => {
     await assertTrackingEnabled();
 
     await withTransaction(async (client) => {
-        const { pledge, referenceCode, baseline } = await capitalGoalCallService.submitPledge(client, {
+        const { pledge, referenceCode, baseline, accepted, reserved } = await capitalGoalCallService.submitPledge(client, {
             monthlyCallId: parseInt(monthlyCallId),
             userId: req.user.id,
             iteration: iteration || 1,
@@ -46,8 +46,11 @@ const submitPledge = asyncHandler(async (req, res) => {
             pledgedAmount: pledged_amount,
         });
 
-        sendCreated(res, { pledge_id: pledge.id, reference: referenceCode, baseline },
-            `Pledge submitted. Reference: ${referenceCode}`);
+        // v1.93.0 — accepted at once up to the equal share; the rest reserved
+        sendCreated(res, { pledge_id: pledge.id, reference: referenceCode, baseline, accepted, reserved },
+            reserved > 0
+                ? `Pledge accepted: ${accepted} (the equal share); ${reserved} is reserved for round 2. Reference: ${referenceCode}`
+                : `Pledge accepted: ${accepted}. Reference: ${referenceCode}`);
     });
 });
 
@@ -132,6 +135,12 @@ const approvePledgePayment = asyncHandler(async (req, res) => {
 const getMyPledges = asyncHandler(async (req, res) => {
     const pledges = await query(`
         SELECT p.*, rr.reference_code,
+               -- v1.93.0 — "I have paid": the one waiting, and the last decided
+               (SELECT row_to_json(c) FROM capital_goal_payment_claims c WHERE c.pledge_id = p.id AND c.status = 'WAITING' LIMIT 1) AS waiting_claim,
+               (SELECT row_to_json(c) FROM capital_goal_payment_claims c WHERE c.pledge_id = p.id AND c.status = 'DECLINED'
+                 ORDER BY c.decided_at DESC LIMIT 1) AS last_declined_claim,
+               (SELECT COALESCE(SUM(f.amount), 0) FROM capital_goal_pledge_payments pp JOIN fines f ON f.id = pp.fine_id
+                 WHERE pp.pledge_id = p.id AND f.status = 'OUTSTANDING') AS fines_outstanding,
                mc.period, mc.monthly_target, mc.iteration1_deadline, mc.iteration2_deadline, mc.status AS call_status,
                g.title AS goal_title, g.goal_type, g.fiscal_year,
                cur.code AS currency_code, cur.symbol AS currency_symbol
@@ -203,7 +212,8 @@ const getPledgesForMonthlyCall = asyncHandler(async (req, res) => {
     const result = await query(`
         SELECT p.*, rr.reference_code,
                u.first_name || ' ' || u.last_name AS member_name,
-               cur.code AS currency_code, cur.symbol AS currency_symbol
+               cur.code AS currency_code, cur.symbol AS currency_symbol,
+               (SELECT row_to_json(c) FROM capital_goal_payment_claims c WHERE c.pledge_id = p.id AND c.status = 'WAITING' LIMIT 1) AS waiting_claim -- v1.93.0
         FROM   capital_goal_pledges p
         JOIN   references_registry rr ON rr.id = p.reference_id
         JOIN   users u                ON u.id = p.user_id

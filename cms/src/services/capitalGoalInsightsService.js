@@ -104,6 +104,12 @@ const loadPledges = async (goal, { callId = null } = {}) => {
                p.submitted_at, p.reviewed_at, p.review_notes,
                COALESCE(p.is_system_generated, FALSE) AS is_system_generated,
                p.pardoned_at, p.pardon_reason, COALESCE(p.pardoned_amount, 0) AS pardoned_amount,
+               -- v1.93.0 — offered / accepted (pledged_amount) / reserved for round 2
+               COALESCE(p.offered_amount, p.pledged_amount) AS offered_amount, p.reserved_amount, p.reserve_status,
+               p.reserve_called_amount, p.source_pledge_id, p.allocated_from_earlier, p.accepted_at,
+               (SELECT json_build_object('id', c.id, 'amount', c.amount, 'paid_date', c.paid_date::text, 'method', c.method,
+                                         'payment_reference', c.payment_reference, 'note', c.note, 'created_at', c.created_at)
+                FROM capital_goal_payment_claims c WHERE c.pledge_id = p.id AND c.status = 'WAITING' LIMIT 1) AS waiting_claim,
                cur.code AS currency_code, rr.reference_code,
                mc.id AS monthly_call_id, mc.period, mc.iteration1_deadline::text AS iteration1_deadline,
                mc.iteration2_deadline::text AS iteration2_deadline, mc.status AS call_status,
@@ -146,6 +152,8 @@ const loadPledges = async (goal, { callId = null } = {}) => {
         out.push({
             ...p,
             pledged_amount: num(p.pledged_amount), amount_settled: num(p.amount_settled),
+            offered_amount: num(p.offered_amount), reserved_amount: num(p.reserved_amount), reserve_called_amount: num(p.reserve_called_amount),
+            reserved_goal: round(num(p.reserved_amount) * rate),
             paid_own: round(paidOwn), paid_goal: round(paidGoal),
             pledged_goal: rejected ? 0 : pledgedGoal,
             outstanding_own: round(outstandingOwn), outstanding_goal: outstandingGoal,
@@ -561,7 +569,12 @@ const getCallMembers = async (callId) => {
                 pardoned_amount: p.pardoned_amount, outstanding_own: p.outstanding_own, user_id: p.user_id,
                 pledged_amount: p.pledged_amount, amount_settled: p.amount_settled, currency_code: p.currency_code,
                 pledged_goal: p.pledged_goal, paid_goal: p.paid_goal, submitted_at: p.submitted_at, deadline: p.deadline,
+                // v1.93.0
+                offered_amount: p.offered_amount, reserved_amount: p.reserved_amount, reserve_status: p.reserve_status,
+                reserve_called_amount: p.reserve_called_amount, source_pledge_id: p.source_pledge_id,
+                allocated_from_earlier: p.allocated_from_earlier, waiting_claim: p.waiting_claim,
             })),
+            reserved: round(live.reduce((s, p) => s + (p.iteration === 1 && p.reserve_status === 'HELD' ? p.reserved_goal : 0), 0)),
         };
     });
     const order = { PAID: 0, PARTIALLY_PAID: 1, PARTIAL_OVERDUE: 2, PLEDGED: 3, PARDONED: 4, DEFAULTED: 5, WITHOUT_PLEDGE: 6, NOT_RESPONDED: 7 };

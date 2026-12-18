@@ -254,6 +254,53 @@ router.get('/:id/contributions',
     validateRequest,
     adjustmentsController.listGoalContributions
 );
+// ============================================================
+// v1.93.0 — "I have paid", confirming it, earlier money → pledges
+// ============================================================
+const pledgeFlow = require('../controllers/pledgeFlowController');
+router.post('/pledges/:id/claims',
+    validators.idParam('id'),
+    body('amount').isFloat({ gt: 0 }).withMessage('Give the amount you paid'),
+    body('paid_date').isISO8601().withMessage('Give the date you paid'),
+    body('method').isIn(pledgeFlow.METHODS).withMessage('Choose how you paid'),
+    body('payment_reference').optional({ nullable: true }).isString().isLength({ max: 120 }),
+    body('note').optional({ nullable: true }).isString().isLength({ max: 1000 }),
+    validateRequest,
+    pledgeFlow.submitClaim
+);
+router.post('/payment-claims/:id/withdraw', validators.idParam('id'), validateRequest, pledgeFlow.withdrawClaim);
+router.get('/payment-claims', requirePermissions(['CAPITAL_GOAL_MANAGE']), pledgeFlow.listClaims);
+router.post('/payment-claims/:id/confirm',
+    requirePermissions(['CAPITAL_GOAL_MANAGE']),
+    validators.idParam('id'),
+    body('account_id').isInt({ min: 1 }).withMessage('Choose the account the money came into'),
+    body('amount').optional({ nullable: true }).isFloat({ gt: 0 }),
+    body('paid_date').optional({ nullable: true }).isISO8601(),
+    validateRequest,
+    pledgeFlow.confirmClaim
+);
+router.post('/payment-claims/:id/decline',
+    requirePermissions(['CAPITAL_GOAL_MANAGE']),
+    validators.idParam('id'),
+    body('reason').trim().isLength({ min: 5 }).withMessage('Say why (at least 5 characters)'),
+    validateRequest,
+    pledgeFlow.declineClaim
+);
+router.get('/members/:userId/open-pledges',
+    requirePermissions(['CAPITAL_GOAL_MANAGE']), validators.idParam('userId'), validateRequest, pledgeFlow.memberOpenPledges);
+router.get('/contributions/:id/allocation',
+    requirePermissions(['CAPITAL_GOAL_MANAGE']), validators.idParam('id'), validateRequest, pledgeFlow.allocationOptions);
+router.post('/contributions/:id/allocate',
+    requirePermissions(['CAPITAL_GOAL_MANAGE']),
+    validators.idParam('id'),
+    body('items').isArray({ min: 1 }).withMessage('Choose at least one month and an amount'),
+    body('items.*.monthly_call_id').isInt({ min: 1 }),
+    body('items.*.amount').isFloat({ gt: 0 }),
+    body('reason').trim().isLength({ min: 5 }).withMessage('Give the reason (at least 5 characters)'),
+    validateRequest,
+    pledgeFlow.allocate
+);
+
 // Pardon what is unpaid on a pledge — Treasurer or a Director (checked
 // in the controller), with a reason; waive_penalties waives its fines.
 router.post('/pledges/:id/pardon',

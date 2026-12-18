@@ -66,6 +66,16 @@ router.post('/',
 // everything else (currency match, category, the transaction) is
 // handled by finesService.clearFine.
 // ============================================================
+// v1.93.0 — pardon any fine (Treasurer, Assistant Treasurer, Admin or
+// Director — checked in the controller; never one's own), with a reason.
+// The fine stays on record as pardoned (WAIVED).
+router.post('/:id/pardon',
+    param('id').isInt({ min: 1 }).withMessage('Invalid fine'),
+    body('reason').trim().isLength({ min: 5 }).withMessage('Give the reason for the pardon (at least 5 characters)'),
+    validateRequest,
+    require('../controllers/pledgeFlowController').pardonFine
+);
+
 router.patch('/:id/clear',
     requirePermissions(['FINE_MANAGE']),
     [

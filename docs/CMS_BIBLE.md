@@ -1,7 +1,7 @@
 # The CMS Bible
 ### The Complete Technical Reference for the ZWECK TUKULA Ltd Company Management System
 
-**Version documented:** 1.94.0
+**Version documented:** 1.94.1
 **Last updated:** 21 December 2026
 **Status:** Living document — update this file in the same session as any code change (see "How to Keep This Document Alive" near the end).
 
@@ -3103,6 +3103,16 @@ Requested directly (21 Dec 2026), after URSB queried filed resolutions and minut
 
 Diagram `docs/v1.94.0_laws_calendar.mermaid`.
 
+#### 64. The URA Return Balances to the Shilling (v1.94.1)
+
+Reported 21 Dec 2026 with URA's validation sheet: Sec D-E error 4, line 202, "7c + 8) / (6c + 7c + 8) — The value of Total Liability should be equal to Total Assets" — the worksheet showed total assets 34,767,230 and total equity and long-term liabilities 34,767,231, and Section F line 17 (1,398,351) against retained earnings (1,398,352). Every line is the books' UGX amount rounded to whole shillings on its own, so the rounded lines can miss each other by a shilling or two; the earlier check allowed 2 shillings and so said nothing. Confirmed the same day to fix it before the 31 December filing.
+
+`uraReturnService.build` (Section E), after rounding:
+- if retained earnings (6(b)(ix)) differ from Section F line 17 by at most 10 shillings, they are set equal to line 17 (the made-of list and a note say so);
+- if line 5 and line 9 then differ by at most 10 shillings, the difference goes to 6(b)(vii) "Any other Reserve" (never to the bank, investments or liabilities, which must agree with statements), the totals are worked out again, and a note gives the amount;
+- any difference left (or larger than 10 shillings) is a warning — the check is now exact.
+Section D Part 3: a shareholder without an address is warned of (URA: "Please Enter either all columns of a row or none of them").
+
 ---
 
 ## 5. Deployment Guide
@@ -3341,6 +3351,7 @@ Derived from the `cms/migration_vX.X.0.sql` files' own header comments — each 
 
 | Version | What changed |
 |---|---|
+| 1.94.1 | **The URA return balances to the shilling.** Reported 21 Dec 2026: URA's Excel file refused Section E ("The value of Total Liability should be equal to Total Assets", line 202) — 34,767,230 vs 34,767,231, a rounding difference. Retained earnings now equal Section F line 17 when they differ only by rounding, and a remaining rounding difference (up to 10 shillings) goes to Section E 6(b)(vii) "Any other Reserve", with a note; any other difference is a warning. Section D Part 3 warns of shareholders without an address. No database change. See §64. |
 | 1.94.0 | **Laws cited in versions, meetings in the calendar, the yearly anniversary, a calendar view.** Requested 21 Dec 2026 after URSB asked for the Companies Act to be cited as Cap. 106. Office › Laws keeps each Act (Companies, Income Tax, Tax Procedures Code) in versions with the section number of every provision cited; a version prepared by the Secretary / Assistant Secretary / Admin applies once a Director approves it; earlier versions are kept. Meetings, share capital, the annual statements and tax rates cite the version in use; saved documents keep theirs and can be re-issued. Each meeting has a calendar entry that follows it; an event of the type Meeting can be made a company meeting; the anniversary from the incorporation date, every member told on the day; repeating events listed once; the Events page opens on a calendar. Migration `migration_v1.94.0.sql`. See §63. |
 | 1.93.0 | **Pledges accepted up to the equal share, round 2 from the reserves, "I have paid", a contribution that pays a chosen pledge, fines pardoned on their own, earlier money put on pledges.** Requested 18 Dec 2026. A round-1 pledge is accepted by the system at once up to the equal share (what is owed); the rest is reserved for round 2, which asks the reserves in proportion when a month is short (released when it is met). Rejecting drops a pledge. Members say "I have paid" and the Treasurer confirms or declines; Record Contribution can pay a chosen pledge. Any fine can be pardoned by a Treasurer, Assistant Treasurer, Admin or Director (not their own), record kept. Money given without a pledge can be put on the member's pledges (no new entry in the books, no fine). Fix: DATE values on a computer not on UTC. Migration `migration_v1.93.0.sql`. See §62. |
 | 1.92.0 | **Codes and QR codes instead of "Generated"; every document printable for signing by hand.** Requested 9 Dec 2026. Every generated document drops "Generated: …" and the confidential line, and carries a German-style information block (Our reference · Document No. · Document ID · Date) with a QR code, the codes down the left margin of every page with a small QR code, and fold / punch marks. The QR code opens `/find/<code>`, which opens the record in the system (`GET /api/search/resolve`); codes can also be typed into the search box. The document viewer offers **Electronic copy** or **For signing by hand** (blank signature lines, tick boxes for Agree / Disagree, no stamp) for every document, the meeting and resolution documents included. New frontend package `qrcode`; no database change. See §61. |

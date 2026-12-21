@@ -307,11 +307,39 @@ const build = async (yearId) => {
     }
     addE('E.6b.ix', netIncomeToDate, 'Profit / (loss) to date (all years)');
     for (const [k, v] of E) E.set(k, r0(v));
-    evaluate(form.SECTION_E, E);
-    if (Math.abs(E.get('E.5') - E.get('E.9')) > 2) {
-        warnings.push(`Section E does not balance: total assets (line 5) ${E.get('E.5').toLocaleString('en-US')} vs total equity and long-term liabilities (line 9) ${E.get('E.9').toLocaleString('en-US')} — check the Trial Balance at ${end}.`);
+
+    // v1.94.1 — URA's file checks to the shilling that total assets
+    // (line 5) equal total equity and long-term liabilities (line 9), and
+    // retained earnings should equal Section F line 17. Each line is the
+    // books' UGX amount rounded to whole shillings on its own, so the
+    // rounded lines can miss by a shilling or two (URSB / URA error "The
+    // value of Total Liability should be equal to Total Assets", line 202).
+    // A difference that is only rounding is put right here, and said so.
+    const ROUNDING_LIMIT = 10; // more than this is not rounding: warn instead
+    const f17 = F.get('F.17') || 0;
+    const reBooks = E.get('E.6b.ix') || 0;
+    if (f17 !== reBooks && Math.abs(f17 - reBooks) <= ROUNDING_LIMIT) {
+        E.set('E.6b.ix', f17);
+        eMade.set('E.6b.ix', [...(eMade.get('E.6b.ix') || []), { name: `Rounding to whole shillings — equal to Section F line 17`, amount: f17 - reBooks }]);
+        notes.push(`Section E 6(b)(ix) Retained Earnings is ${f17.toLocaleString('en-US')}, equal to Section F line 17 (the books give ${reBooks.toLocaleString('en-US')} before rounding each line to whole shillings).`);
     }
-    if (Math.abs((F.get('F.17') || 0) - (E.get('E.6b.ix') || 0)) > 2) {
+    evaluate(form.SECTION_E, E);
+    const totalsOf = (items) => items.filter(it => it.kind === 'T').map(it => it.code);
+    const gap = (E.get('E.5') || 0) - (E.get('E.9') || 0);
+    if (gap !== 0 && Math.abs(gap) <= ROUNDING_LIMIT) {
+        // put the rounding on "Any other Reserve" — not on the bank, the
+        // investments or a liability, which must agree with statements
+        const before = E.get('E.6b.vii') || 0;
+        E.set('E.6b.vii', before + gap);
+        eMade.set('E.6b.vii', [...(eMade.get('E.6b.vii') || []), { name: 'Rounding of the lines to whole shillings (so that line 9 equals line 5)', amount: gap }]);
+        for (const code of totalsOf(form.SECTION_E)) E.delete(code);
+        evaluate(form.SECTION_E, E);
+        notes.push(`Section E 6(b)(vii) "Any other Reserve" includes a rounding difference of ${gap.toLocaleString('en-US')} shilling${Math.abs(gap) === 1 ? '' : 's'}: every line is rounded to whole shillings on its own, and URA's file requires line 9 to equal line 5 exactly.`);
+    }
+    if ((E.get('E.5') || 0) !== (E.get('E.9') || 0)) {
+        warnings.push(`Section E does not balance: total assets (line 5) ${E.get('E.5').toLocaleString('en-US')} vs total equity and long-term liabilities (line 9) ${E.get('E.9').toLocaleString('en-US')} — URA's file will refuse it ("The value of Total Liability should be equal to Total Assets"). Check the Trial Balance at ${end}.`);
+    }
+    if ((F.get('F.17') || 0) !== (E.get('E.6b.ix') || 0)) {
         warnings.push(`Section F line 17 (${(F.get('F.17') || 0).toLocaleString('en-US')}) differs from retained earnings in Section E 6(b)(ix) (${(E.get('E.6b.ix') || 0).toLocaleString('en-US')}).`);
     }
     if ((E.get('E.6b.vii') || 0) !== 0 && balances.has('3020')) {
@@ -410,6 +438,12 @@ const build = async (yearId) => {
     const missingTins = new Map();
     for (const o of officers) if (!o.tin) missingTins.set(o.id, { user_id: o.id, name: o.name, as: o.designation });
     for (const h of holders) if (!h.tin) missingTins.set(h.user_id, { user_id: h.user_id, name: h.name, as: missingTins.has(h.user_id) ? `${missingTins.get(h.user_id).as}, shareholder` : 'Shareholder (10% or more)' });
+    // v1.94.1 — URA's file refuses a row of Part 3 (owners) that is not
+    // complete: "Please Enter either all columns of a row or none of them"
+    const noAddress = holders.filter(h => !String(h.address || '').trim());
+    if (noAddress.length) {
+        warnings.push(`Section D Part 3: ${noAddress.length} shareholder(s) have no address on their profile (${noAddress.map(h => h.name).join(', ')}). URA's file needs every column of an owner's row (TIN, name, address, percentage) — ask them to add it under My Profile › Personal details.`);
+    }
     if (missingTins.size) {
         warnings.push(`Section D: ${missingTins.size} person(s) have no TIN on their profile (${Array.from(missingTins.values()).map(m => m.name).join(', ')}). They are reminded to add it (My Profile › Personal details).`);
     }

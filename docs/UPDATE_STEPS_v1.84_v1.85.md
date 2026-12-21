@@ -1,4 +1,4 @@
-# Updating to v1.84.0 + v1.85.0 + v1.85.1 + v1.85.2 + v1.86.0 + v1.86.1 + v1.86.2 + v1.87.0 + v1.87.1 + v1.88.0 + v1.89.0 + v1.90.0 + v1.90.1 + v1.91.0 + v1.92.0 + v1.93.0 + v1.94.0 — step by step
+# Updating to v1.84.0 + v1.85.0 + v1.85.1 + v1.85.2 + v1.86.0 + v1.86.1 + v1.86.2 + v1.87.0 + v1.87.1 + v1.88.0 + v1.89.0 + v1.90.0 + v1.90.1 + v1.91.0 + v1.92.0 + v1.93.0 + v1.94.0 + v1.94.1 — step by step
 
 This covers **your computer (local)** first, then **both online companies**. Do the local part first: if something goes wrong there, nothing online is affected.
 
@@ -69,6 +69,9 @@ The versions:
   - **Meetings are in the calendar** at once and their entry follows them; the email still goes with the notice. A new event of the type Meeting can be made an AGM / EGM / board meeting.
   - **The company's anniversary** is in the calendar every year (from the date of incorporation); every member is told on the day.
   - **Events opens on a calendar**; the list shows a repeating event once, with its next date.
+- **v1.94.1** (no database change)
+  - The URA return (DT-2002 worksheet) **balances to the shilling**: retained earnings equal Section F line 17, and a rounding difference of a shilling or two goes to Section E 6(b)(vii) "Any other Reserve", with a note. URA's error "The value of Total Liability should be equal to Total Assets" no longer comes up from rounding.
+  - Section D warns of shareholders without an address (URA needs every column of an owner's row).
 
 > Safety rules
 > - Paste the Render database URL only into your own terminal. Never paste it into a chat or a document.
@@ -272,6 +275,7 @@ Start the backend and frontend the way you normally do (for example `npm run dev
     - **Events:** opens on the calendar; your meetings are in it. **List** shows one row per event. **New Event** › type *Meeting* › *Is this a company meeting?* › *Board meeting*, fill in and save: the meeting appears under Meetings & resolutions.
     - **Tax › Registration:** the date of incorporation is filled in — **Events › List** has *Anniversary of …*, repeating every year with its next date.
     - **Tax › Settings:** each rate's law now reads e.g. *s.127, Income Tax Act, Cap. 338* (after that version is approved).
+23. **v1.94.1 check:** **Tax › Corporate tax › FY2025/26 › Filing worksheet › Final › Preview** — Sec D-E: line 5 and line 9 are the same number; 6(b)(ix) equals Section F line 17. If a rounding difference was put right, *Notes* says how much and where.
 
 If all of that works, go online.
 
@@ -332,18 +336,18 @@ Use the **other** database's URL.
 With **GitHub Desktop**:
 1. Open the repository.
 2. Check the list of changed files.
-3. Write the summary `v1.94.0 — laws cited in versions (Companies Act Cap. 106), meetings in the calendar, yearly anniversary, calendar view`.
+3. Write the summary `v1.94.1 — URA return balances to the shilling`.
 4. Click **Commit to main**, then **Push origin**.
 
 Or in a terminal at the project folder:
 ```
 git add -A
-git commit -m "v1.94.0 — laws cited in versions (Companies Act Cap. 106), meetings in the calendar, yearly anniversary, calendar view"
+git commit -m "v1.94.1 — URA return balances to the shilling"
 git push
 ```
 
 ### C2. Wait for Render
-Every service (both backends and both frontends) redeploys by itself. Wait until each one shows **Live** in the Render dashboard. The version shown at the bottom of the menu becomes **1.94.0**.
+Every service (both backends and both frontends) redeploys by itself. Wait until each one shows **Live** in the Render dashboard. The version shown at the bottom of the menu becomes **1.94.1**.
 
 ### C3. Check each backend's Build Command (v1.91.0)
 In the Render dashboard, open each **backend** (company 1 and company 2) › **Settings › Build Command**. It must read:
@@ -390,6 +394,7 @@ If it still says only `npm install`, paste the line above, **Save**, then **Manu
     2. **URSB query:** Documents › All Documents › on the special resolution, the written resolution and the AGM minutes (each shows *Cites the Companies Act, 2012*) click the scales button, reason "URSB query: cite Cap. 106". Approve each new draft, collect the signatures (or print *For signing by hand*), and upload them to URSB.
     3. **Tax › Registration:** check the date of incorporation — the yearly anniversary follows it.
     4. **Events:** check that the meetings are in the calendar.
+    5. **v1.94.1 — before filing the FY2025/26 return:** download the filing worksheet (Final) again and copy Section E from it — lines 5 and 9 now agree. Ask the shareholders named in the Section D warning to add their address and TIN, then download it once more.
 15. **Settings › Maintenance:** turn it off.
 
 ## Part E — Afterwards, with URSB

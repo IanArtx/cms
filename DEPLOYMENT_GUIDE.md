@@ -453,6 +453,9 @@ unchanged, just add the equivalent lines to `render.yaml` and
   rebuilt or is down, add `MAINTENANCE_MODE` = `on` to the backend
   service's **Environment** in Render instead — members then see the
   maintenance page even without a database. Delete it when finished.
+- **The URA return balances to the shilling** (v1.94.1): no database change,
+  no new package — push and let Render redeploy, then download the filing
+  worksheet again.
 - **Laws cited in versions, meetings in the calendar, the yearly anniversary**
   (v1.94.0): run the updater on each database (adds `legal_acts`,
   `legal_provisions`, `legal_act_versions`, `legal_version_sections`,

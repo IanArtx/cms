@@ -413,6 +413,24 @@ export const eventsAPI = {
     // v1.28.3 — schedule change (dates can only move later) and manual completion
     extend:      (id, data) => api.patch(`/events/${id}/extend`, data),
     complete:    (id)     => api.post(`/events/${id}/complete`),
+    // v1.94.0 — the calendar (every date events fall on) and events made company meetings
+    getCalendar: (params) => api.get('/events/calendar', { params }),
+    makeMeeting: (id, data) => api.post(`/events/${id}/make-meeting`, data),
+};
+
+// ============================================================
+// v1.94.0 — LAWS: the Acts the system cites, in versions
+// ============================================================
+export const lawsAPI = {
+    getAll:        ()          => api.get('/laws'),
+    getCurrent:    ()          => api.get('/laws/current'),
+    createVersion: (data)      => api.post('/laws/versions', data),
+    updateVersion: (id, data)  => api.patch(`/laws/versions/${id}`, data),
+    submit:        (id, data)  => api.post(`/laws/versions/${id}/submit`, data || {}),
+    withdraw:      (id, data)  => api.post(`/laws/versions/${id}/withdraw`, data),
+    approve:       (id, data)  => api.post(`/laws/versions/${id}/approve`, data || {}),
+    reject:        (id, data)  => api.post(`/laws/versions/${id}/reject`, data),
+    addProvision:  (data)      => api.post('/laws/provisions', data),
 };
 
 // ============================================================
@@ -463,6 +481,7 @@ export const meetingsAPI = {
     sign:             (rid, data) => api.post(`/meetings/resolutions/${rid}/sign`, data),
     // The server builds the document's content; preview: true returns it unsaved.
     document:         (data)      => api.post('/meetings/documents', data),
+    reissueDocument:  (docId, data) => api.post(`/meetings/documents/${docId}/reissue`, data || {}), // v1.94.0
     // v1.87.0 — correct the notice date; proxy forms filled in the system
     changeNoticeDate: (id, data)  => api.patch(`/meetings/${id}/notice-date`, data),
     getProxy:         (id, params) => api.get(`/meetings/${id}/proxy`, { params }),

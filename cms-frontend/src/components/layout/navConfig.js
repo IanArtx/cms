@@ -147,6 +147,10 @@ export const NAV_ITEMS = [
       show: (c) => !c.isAdminOfficer && (c.hasPermission('MEETING_VIEW') || c.hasPermission('MEETING_MANAGE')
           || c.hasRole(['Admin', 'Director', 'Secretary', 'Assistant Secretary', 'Shareholder'])),
       keywords: 'agm egm annual general meeting board minutes resolution special ordinary written proxy register attendance quorum ursb filing notice' },
+    // v1.94.0 — the Acts the system cites, in versions
+    { id: 'laws', label: 'Laws', href: '/laws', group: 'office', icon: ScaleIcon,
+      show: (c) => !c.isAdminOfficer && c.hasRole(['Admin', 'Director', 'Secretary', 'Assistant Secretary']),
+      keywords: 'act companies act cap 106 income tax act section legal reference citation revised edition amendment law' },
     { id: 'documents', label: 'Documents', href: '/documents', group: 'office', icon: DocumentTextIcon,
       show: (c) => c.hasPermission('DOCUMENT_VIEW'), keywords: 'files minutes letters certificates templates' },
     { id: 'service-fees', label: 'Service fees', href: '/service-fees', group: 'office', icon: BriefcaseIcon,

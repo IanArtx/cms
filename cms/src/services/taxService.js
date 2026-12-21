@@ -63,6 +63,7 @@ const { generateReference, linkReferenceToRecord } = require('./referenceService
 const { getOrCreateCategory, getOrCreateChildCategory } = require('./categoryService');
 const { logAction, ACTIONS, MODULES } = require('./auditService');
 const fxService = require('./fxService');
+const legal = require('./legalService'); // v1.94.0 — rates cite the Act adopted under Laws
 
 const { round2, toDateStr, todayStr } = fxService;
 
@@ -377,12 +378,28 @@ const listRates = async () => {
         LEFT JOIN users u ON u.id = tr.created_by
         ORDER  BY tr.code, tr.effective_from DESC
     `);
-    return r.rows.map(x => ({
-        ...x,
-        rate: num(x.rate),
-        threshold_amount: num(x.threshold_amount),
-        is_current: x.effective_from <= today && (!x.effective_to || x.effective_to > today),
-    }));
+    // v1.94.0 — the legal reference of a rate resting on a provision is
+    // taken from Laws: the version adopted now for a rate in force today,
+    // the version in force at the time for an earlier rate.
+    const law = await legal.current({ query });
+    const out = [];
+    for (const x of r.rows) {
+        const isCurrent = x.effective_from <= today && (!x.effective_to || x.effective_to > today);
+        let citation = null;
+        if (x.provision_key) {
+            const actCode = x.provision_key.split('.')[0];
+            const v = isCurrent || x.effective_from > today ? law[actCode] : await legal.versionAt({ query }, actCode, x.effective_from);
+            citation = v ? legal.citeText({ [actCode]: v }, x.provision_key) : null;
+        }
+        out.push({
+            ...x,
+            rate: num(x.rate),
+            threshold_amount: num(x.threshold_amount),
+            is_current: isCurrent,
+            legal_citation: citation || x.legal_reference || null,
+        });
+    }
+    return out;
 };
 
 // The rate in force on a date (effective_to is exclusive). A date before
@@ -418,12 +435,13 @@ const addRate = async (client, { code, rate, treatment, thresholdAmount, effecti
     }
     await client.query(`UPDATE tax_rates SET effective_to = $1 WHERE id = $2`, [from, prev.id]);
     const ins = await client.query(`
-        INSERT INTO tax_rates (code, name, rate, treatment, threshold_amount, legal_reference, notes, effective_from, created_by)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id
+        INSERT INTO tax_rates (code, name, rate, treatment, threshold_amount, legal_reference, notes, effective_from, created_by${prev.provision_key !== undefined ? ', provision_key' : ''})
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9${prev.provision_key !== undefined ? ', $10' : ''}) RETURNING id
     `, [code, prev.name, rate,
         treatment === undefined ? prev.treatment : (treatment || null),
         thresholdAmount === undefined ? prev.threshold_amount : (thresholdAmount === '' ? null : thresholdAmount),
-        legalReference || prev.legal_reference, notes || null, from, userId]);
+        legalReference || prev.legal_reference, notes || null, from, userId,
+        ...(prev.provision_key !== undefined ? [prev.provision_key] : [])]);
     await logAction(userId, ACTIONS.SYSTEM_CONFIG_CHANGED, MODULES.FINANCE, {
         recordType: 'tax_rates', recordId: ins.rows[0].id,
         oldValues: { rate: num(prev.rate), from: prev.ef }, newValues: { rate, from },

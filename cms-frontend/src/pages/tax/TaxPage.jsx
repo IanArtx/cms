@@ -1367,8 +1367,8 @@ const RatesCard = ({ canEdit }) => {
                         <td className="table-cell text-xs">{r.treatment || '—'}</td>
                         <td className="table-cell text-xs">{r.threshold_amount ? money(r.threshold_amount) : '—'}</td>
                         <td className="table-cell text-xs">{r.effective_from === '2000-01-01' ? 'as seeded' : formatDate(r.effective_from)}</td>
-                        <td className="table-cell text-xs text-gray-500">{r.legal_reference}</td>
-                        <td className="table-cell">{canEdit && <button className="text-xs text-primary-700 underline" onClick={() => setEdit({ code: r.code, rate: r.rate, treatment: r.treatment || '', threshold_amount: r.threshold_amount ?? '', effective_from: today(), legal_reference: r.legal_reference || '', notes: '' })}>Change</button>}</td>
+                        <td className="table-cell text-xs text-gray-500">{r.legal_citation || r.legal_reference}{r.provision_key && <div className="text-[10px] text-gray-400" title="The section is taken from the version of the Act adopted under Office › Laws">from Laws</div>}</td>
+                        <td className="table-cell">{canEdit && <button className="text-xs text-primary-700 underline" onClick={() => setEdit({ code: r.code, rate: r.rate, treatment: r.treatment || '', threshold_amount: r.threshold_amount ?? '', effective_from: today(), legal_reference: r.legal_reference || '', notes: '', from_laws: !!r.provision_key })}>Change</button>}</td>
                     </tr>,
                     edit && edit.code === r.code ? (
                         <tr key={`e${r.id}`}><td colSpan={7} className="bg-gray-50 px-4 py-3">
@@ -1376,7 +1376,7 @@ const RatesCard = ({ canEdit }) => {
                                 <div><label className="label">New rate (%)</label><input className="input" type="number" step="0.01" value={edit.rate} onChange={e => setEdit(x => ({ ...x, rate: e.target.value }))} /></div>
                                 <div><label className="label">From</label><input className="input" type="date" value={edit.effective_from} onChange={e => setEdit(x => ({ ...x, effective_from: e.target.value }))} /></div>
                                 <div><label className="label">Threshold (UGX)</label><input className="input" type="number" value={edit.threshold_amount} onChange={e => setEdit(x => ({ ...x, threshold_amount: e.target.value }))} /></div>
-                                <div><label className="label">Law / reference</label><input className="input" value={edit.legal_reference} onChange={e => setEdit(x => ({ ...x, legal_reference: e.target.value }))} /></div>
+                                <div><label className="label">{edit.from_laws ? 'Law (the section comes from Office › Laws)' : 'Law / reference'}</label><input className="input" disabled={edit.from_laws} value={edit.from_laws ? 'Taken from Laws' : edit.legal_reference} onChange={e => setEdit(x => ({ ...x, legal_reference: e.target.value }))} /></div>
                             </div>
                             <div className="flex justify-end gap-2 mt-2">
                                 <button className="btn-secondary text-sm" onClick={() => setEdit(null)}>Cancel</button>

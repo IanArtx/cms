@@ -117,6 +117,9 @@ const settingsOf = (data) => {
     const s = data.settings || {};
     return {
         act_name: s.act_name || 'Companies Act, 2012',
+        // v1.94.0 — the heading of the version adopted under Laws (a document
+        // made earlier keeps its own: "THE " + its Act's name)
+        act_heading: s.act_heading || `THE ${String(s.act_name || 'Companies Act, 2012').toUpperCase()}`,
         company_type: s.company_type || 'Private Company Limited by Shares',
         legal: s.legal_references || {},
         special_resolution_majority_pct: s.special_resolution_majority_pct ?? 75,
@@ -124,7 +127,7 @@ const settingsOf = (data) => {
         proxy_votes_on_show_of_hands: !!s.proxy_votes_on_show_of_hands,
     };
 };
-// "section 148 of the Companies Act, 2012" — only if a reference is set.
+// "(s.144, Companies Act, Cap. 106)" — only if a reference is set.
 const cite = (st, key) => (st.legal[key] ? ` (${esc(st.legal[key])}, ${esc(st.act_name)})` : '');
 
 // The meeting's full name: "1st Annual General Meeting".
@@ -225,7 +228,7 @@ const formalHeading = (data, docTitle, { withOf = true } = {}) => {
     const st = settingsOf(data);
     return `
     <div class="stat-head">
-        <div class="act">THE ${esc(st.act_name).toUpperCase()}</div>
+        <div class="act">${esc(st.act_heading)}</div>
         <div class="ctype">${esc(st.company_type).toUpperCase()}</div>
         <div class="doc">${esc(docTitle).toUpperCase()}</div>
         ${withOf ? '<div class="of">OF</div>' : ''}

@@ -40,6 +40,7 @@ router.patch('/settings', c.updateGovernanceSettings);
 router.get('/my-actions', c.myActions);
 router.get('/document-categories', c.documentCategories);
 router.post('/documents', c.saveStatutoryDocument);
+router.post('/documents/:docId/reissue', (req, res, next) => { req.params.id = req.params.docId; next(); }, c.reissueUnderCurrentLaw); // v1.94.0
 
 router.get('/resolutions', c.listResolutions);
 router.post('/resolutions/written', c.createWrittenResolution);

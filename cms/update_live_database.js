@@ -12,7 +12,7 @@
 // 1) CHECK (read-only — changes nothing):
 //       node update_live_database.js --url "postgresql://…"
 //    Shows which company/database it reached, and for every version
-//    from 1.58.0 to 1.93.0 whether its migration is already applied.
+//    from 1.58.0 to 1.94.0 whether its migration is already applied.
 //
 // 2) APPLY the missing migrations, oldest first:
 //       node update_live_database.js --url "postgresql://…" --apply --confirm=<database name>
@@ -91,6 +91,7 @@ const VERSIONS = [
     { v: '1.91.0', file: 'migration_v1.91.0.sql', what: 'the URA return (DT-2002) line by line as PDF and Excel, which line each category goes on (confirmed by the Treasurers, Admin or Directors), start-up costs claimed at 25% a year, reminders to add a missing TIN', check: tbl('ura_line_mappings') },
     { v: '1.92.0', file: null, what: '(no database change — documents carry codes and QR codes instead of "Generated", and every document can be printed for signing by hand)' },
     { v: '1.93.0', file: 'migration_v1.93.0.sql', what: 'pledges accepted up to the equal share (the rest reserved for round 2), "I have paid", a contribution that pays a chosen pledge, fines pardoned on their own, earlier money put on pledges', check: tbl('capital_goal_payment_claims') },
+    { v: '1.94.0', file: 'migration_v1.94.0.sql', what: 'laws cited in versions (Companies Act Cap. 106, Income Tax Act Cap. 338, Tax Procedures Code Act Cap. 343 — adopted by a Director), meetings in the calendar, the yearly anniversary', check: tbl('legal_act_versions') },
 ];
 
 // ---- arguments ------------------------------------------------------
@@ -212,7 +213,7 @@ const printStatus = (rows) => {
         }
 
         if (!missing.length) {
-            console.log('\n✅ This database is up to date (1.93.0). Nothing to apply.');
+            console.log('\n✅ This database is up to date (1.94.0). Nothing to apply.');
             return;
         }
         console.log(`\n${missing.length} migration(s) to apply, in this order: ${missing.map(m => m.v).join(' → ')}`);
@@ -274,7 +275,7 @@ const printStatus = (rows) => {
             console.log('\n⚠️  Still missing: ' + missing.map(m => m.v).join(', '));
             process.exitCode = 1;
         } else {
-            console.log('\n✅ Database is now at 1.93.0.');
+            console.log('\n✅ Database is now at 1.94.0.');
             try {
                 const rc = await client.query(`SELECT COUNT(*) AS n, COUNT(*) FILTER (WHERE needs_attention) AS a FROM record_corrections`);
                 console.log(`   Automatic corrections logged by the v1.72.0 repair: ${rc.rows[0].n} (needing a look: ${rc.rows[0].a}) — see Reports › Records check after the code is live.`);

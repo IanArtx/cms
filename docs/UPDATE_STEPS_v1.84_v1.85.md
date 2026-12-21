@@ -1,4 +1,4 @@
-# Updating to v1.84.0 + v1.85.0 + v1.85.1 + v1.85.2 + v1.86.0 + v1.86.1 + v1.86.2 + v1.87.0 + v1.87.1 + v1.88.0 + v1.89.0 + v1.90.0 + v1.90.1 + v1.91.0 + v1.92.0 + v1.93.0 — step by step
+# Updating to v1.84.0 + v1.85.0 + v1.85.1 + v1.85.2 + v1.86.0 + v1.86.1 + v1.86.2 + v1.87.0 + v1.87.1 + v1.88.0 + v1.89.0 + v1.90.0 + v1.90.1 + v1.91.0 + v1.92.0 + v1.93.0 + v1.94.0 — step by step
 
 This covers **your computer (local)** first, then **both online companies**. Do the local part first: if something goes wrong there, nothing online is affected.
 
@@ -63,6 +63,12 @@ The versions:
   - **"I have paid"** for members; the Treasurer confirms (records the payment) or declines with a reason. **Record Contribution** can pick the pledge it pays.
   - **Any fine can be pardoned** (Treasurer, Assistant Treasurer, Admin, Director — not their own), with a reason; it stays listed as Pardoned.
   - **Earlier money without a pledge** can be put on a member's pledges (goal › Contributions › Put on pledges…) — no new entry in the books, no fine.
+- **v1.94.0** (database change)
+  - **Office › Laws:** the Acts the system cites (Companies Act, Income Tax Act, Tax Procedures Code Act), each in versions with the section number of every provision. A new version (e.g. **Companies Act, Cap. 106**) is prepared by the Secretary / Assistant Secretary / Admin and applies once a **Director** approves it. Earlier versions are kept with their numbers.
+  - Meeting documents, share capital, the annual financial statements and tax rates cite the version in use. Documents already made keep their Act; **Documents › Re-issue** makes a new version citing the Act now in use (for URSB's query).
+  - **Meetings are in the calendar** at once and their entry follows them; the email still goes with the notice. A new event of the type Meeting can be made an AGM / EGM / board meeting.
+  - **The company's anniversary** is in the calendar every year (from the date of incorporation); every member is told on the day.
+  - **Events opens on a calendar**; the list shows a repeating event once, with its next date.
 
 > Safety rules
 > - Paste the Render database URL only into your own terminal. Never paste it into a chat or a document.
@@ -84,14 +90,14 @@ In File Explorer, open `company management system\cms`, click the address bar, t
 node update_live_database.js
 ```
 - With no `--url`, it uses the database in `cms\.env` (your local one).
-- It prints the **database name** it reached, then a list of versions. Expect **1.84.0**, **1.85.0**, **1.86.0**, **1.87.0**, **1.88.0**, **1.89.0**, **1.90.0**, **1.91.0** and **1.93.0** to show as *missing* (only the ones you have not done yet).
+- It prints the **database name** it reached, then a list of versions. Expect **1.84.0**, **1.85.0**, **1.86.0**, **1.87.0**, **1.88.0**, **1.89.0**, **1.90.0**, **1.91.0**, **1.93.0** and **1.94.0** to show as *missing* (only the ones you have not done yet).
 - Write down the database name.
 
 ### A4. Apply the missing updates
 ```
 node update_live_database.js --apply --confirm=<the database name from A3>
 ```
-It should end with **"Database is now at 1.93.0."** Running it again only says "up to date".
+It should end with **"Database is now at 1.94.0."** Running it again only says "up to date".
 
 #### A4a. If it stops with "must be owner of table …" (local only)
 **Why:** some tables or functions in your local database were created by the PostgreSQL administrator account (`postgres`), for example when a file was run in pgAdmin. The system connects as the user in `cms\.env` (`DB_USER`), and PostgreSQL only lets a table's owner change it. Nothing was saved by the failed step.
@@ -112,7 +118,7 @@ It should end with **"Database is now at 1.93.0."** Running it again only says "
    ```
    node update_live_database.js --apply --confirm=<the database name from A3>
    ```
-   It carries on from where it stopped, and must end with "Database is now at 1.93.0."
+   It carries on from where it stopped, and must end with "Database is now at 1.94.0."
 
 If your administrator account is not called `postgres`, add `--admin=<its name>` to both commands. The online (Render) databases do not need this step.
 
@@ -259,6 +265,13 @@ Start the backend and frontend the way you normally do (for example `npm run dev
     - **Transactions › Record Contribution**: choose a member with an open pledge — **This pays a pledge** lists it. Record a small amount: the pledge's Paid goes up.
     - **Fines › All Fines**: on someone else's outstanding fine click **Pardon…**, give a reason. It shows **Pardoned** with the reason, your name and the date. On your own fine there is no Pardon button.
     - **Capital goals › the goal › Contributions**: a contribution with money "without a pledge" has **Put on pledges…** — put it on a month, give the reason. The amount moves from "Without a pledge" to "Paid a pledge"; no fine appears.
+22. **v1.94.0 checks:**
+    - **Office › Laws** (as a Director who did not prepare it): the Companies Act shows *In use: Companies Act, 2012* and *Waiting for a Director: Companies Act, Cap. 106* (unless you had already typed Cap. 106 in Meetings › Rules — then Cap. 106 is in use). Compare the numbers in the table, click **Approve and adopt**. Do the same for the Income Tax Act (Cap. 338) and the Tax Procedures Code Act (Cap. 343) once the numbers are checked.
+    - **Meetings › Rules & company details:** *Legal references* now show Cap. 106 and its numbers (read-only, with a link to Laws).
+    - **Documents › All Documents:** the resolutions and minutes made before show *Cites the Companies Act, 2012* and a scales button. Click it, give the reason (e.g. "URSB query: cite Cap. 106"): a new draft is made; **Preview** it — the heading reads *THE COMPANIES ACT, CAP. 106*. Approve it and collect the signatures again.
+    - **Events:** opens on the calendar; your meetings are in it. **List** shows one row per event. **New Event** › type *Meeting* › *Is this a company meeting?* › *Board meeting*, fill in and save: the meeting appears under Meetings & resolutions.
+    - **Tax › Registration:** the date of incorporation is filled in — **Events › List** has *Anniversary of …*, repeating every year with its next date.
+    - **Tax › Settings:** each rate's law now reads e.g. *s.127, Income Tax Act, Cap. 338* (after that version is approved).
 
 If all of that works, go online.
 
@@ -282,7 +295,7 @@ Use that URL in place of `"…"` below. Keep the quotes.
 node update_live_database.js --url "…"
 node update_live_database.js --url "…" --apply --confirm=<database name it printed>
 ```
-It must end with "Database is now at 1.93.0."
+It must end with "Database is now at 1.94.0."
 
 ### B4. Fixed rate (only if that company still shows the yellow banner)
 ```
@@ -319,18 +332,18 @@ Use the **other** database's URL.
 With **GitHub Desktop**:
 1. Open the repository.
 2. Check the list of changed files.
-3. Write the summary `v1.93.0 — pledges accepted up to the equal share, round 2 from the reserves, I have paid, fine pardons, earlier money on pledges`.
+3. Write the summary `v1.94.0 — laws cited in versions (Companies Act Cap. 106), meetings in the calendar, yearly anniversary, calendar view`.
 4. Click **Commit to main**, then **Push origin**.
 
 Or in a terminal at the project folder:
 ```
 git add -A
-git commit -m "v1.93.0 — pledges accepted up to the equal share, round 2 from the reserves, I have paid, fine pardons, earlier money on pledges"
+git commit -m "v1.94.0 — laws cited in versions (Companies Act Cap. 106), meetings in the calendar, yearly anniversary, calendar view"
 git push
 ```
 
 ### C2. Wait for Render
-Every service (both backends and both frontends) redeploys by itself. Wait until each one shows **Live** in the Render dashboard. The version shown at the bottom of the menu becomes **1.93.0**.
+Every service (both backends and both frontends) redeploys by itself. Wait until each one shows **Live** in the Render dashboard. The version shown at the bottom of the menu becomes **1.94.0**.
 
 ### C3. Check each backend's Build Command (v1.91.0)
 In the Render dashboard, open each **backend** (company 1 and company 2) › **Settings › Build Command**. It must read:
@@ -372,7 +385,12 @@ If it still says only `npm install`, paste the line above, **Save**, then **Manu
     2. **Earlier money:** for each goal open **Contributions** and use **Put on pledges…** for money that was meant for a pledge but shows "without a pledge".
     3. **Fines:** pardon the fines that should not stand (with the reason) — they stay listed as Pardoned.
     4. Tell the members: pay as usual and press **I have paid** on the pledge; pledging above the equal share reserves the rest for round 2.
-14. **Settings › Maintenance:** turn it off.
+14. **v1.94.0:**
+    1. **Office › Laws:** a Director (not the one who prepared it) approves **Companies Act, Cap. 106** — and, once the numbers are checked, the Income Tax Act Cap. 338 and the Tax Procedures Code Act Cap. 343.
+    2. **URSB query:** Documents › All Documents › on the special resolution, the written resolution and the AGM minutes (each shows *Cites the Companies Act, 2012*) click the scales button, reason "URSB query: cite Cap. 106". Approve each new draft, collect the signatures (or print *For signing by hand*), and upload them to URSB.
+    3. **Tax › Registration:** check the date of incorporation — the yearly anniversary follows it.
+    4. **Events:** check that the meetings are in the calendar.
+15. **Settings › Maintenance:** turn it off.
 
 ## Part E — Afterwards, with URSB
 1. For every allotment marked **"Rate correction"**, file the return of allotment with URSB.

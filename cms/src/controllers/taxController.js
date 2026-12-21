@@ -30,6 +30,8 @@ const saveRegistration = asyncHandler(async (req, res) => {
         tin, registrationNumber: registration_number, incorporationDate: incorporation_date || null,
         taxOffice: tax_office, userId: req.user.id,
     }));
+    // v1.94.0 — the yearly anniversary follows the incorporation date
+    await require('../services/calendarService').ensureAnniversaryEvent(req.user.id);
     sendSuccess(res, result, 'Registration and tax details saved');
 });
 

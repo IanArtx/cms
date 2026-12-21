@@ -226,6 +226,7 @@ app.use('/api/payment-acknowledgements', require('./src/routes/paymentAcknowledg
 app.use('/api/payment-confirmations', require('./src/routes/paymentConfirmations'));
 app.use('/api/events',       require('./src/routes/events'));
 app.use('/api/meetings',     require('./src/routes/meetings')); // v1.79.0 — AGM/EGM/board meetings & resolutions
+app.use('/api/laws',         require('./src/routes/laws')); // v1.94.0 — the Acts cited, in versions
 app.use('/api/documents',    require('./src/routes/documents'));
 app.use('/api/reports',      require('./src/routes/reports'));
 app.use('/api/system', require('./src/routes/system'));

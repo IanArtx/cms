@@ -12,12 +12,14 @@ import ErrorMessage from '../../components/common/ErrorMessage';
 import StatusBadge from '../../components/common/StatusBadge';
 import { useAuth } from '../../contexts/AuthContext';
 import { useConfirm } from '../../contexts/ConfirmContext';
-import { PlusIcon, CheckIcon, XMarkIcon, ArrowDownTrayIcon, PencilIcon, ClockIcon, FlagIcon, VideoCameraIcon } from '@heroicons/react/24/outline';
+import { PlusIcon, CheckIcon, XMarkIcon, ArrowDownTrayIcon, PencilIcon, ClockIcon, FlagIcon, VideoCameraIcon, ArrowPathIcon, BuildingOffice2Icon, CalendarDaysIcon, ListBulletIcon } from '@heroicons/react/24/outline';
 import { eventTemplate, printDocument } from '../../utils/exportUtils';
 import DocumentPreviewModal from '../../components/common/DocumentPreviewModal';
 import { useNewParam } from '../../hooks/useNewParam'; // v1.71.0 — "+ New" menu
 import useFormDraft from '../../hooks/useFormDraft'; // v1.81.0 — unfinished forms kept
 import DraftNotice from '../../components/common/DraftNotice';
+import { Link, useSearchParams } from 'react-router-dom';
+import EventsCalendar from './EventsCalendar'; // v1.94.0 — calendar view (the default)
 
 const BLANK_EVENT_FORM = {
     event_type_id: '', category_id: '', title: '',
@@ -29,6 +31,8 @@ const BLANK_EVENT_FORM = {
     // "Recipients/notifications aren't editable here — cancel and
     // recreate if those need to change")
     notify_all_users: false, notify_role_ids: [], notify_user_ids: [],
+    // v1.94.0 — an event of the type "Meeting" may be a company meeting
+    company_meeting_type: '',
 };
 
 // ============================================================
@@ -36,7 +40,7 @@ const BLANK_EVENT_FORM = {
 // ============================================================
 const CreateEventModal = ({
     isOpen, onClose, onSuccess, categories, eventTypes, editingRecord,
-    roles, allUsers, googleStatus,
+    roles, allUsers, googleStatus, canRunMeetings,
 }) => {
     const [form, setForm] = useState(BLANK_EVENT_FORM);
     const [loading, setLoading] = useState(false);
@@ -113,11 +117,18 @@ const CreateEventModal = ({
                     ...form.notify_role_ids.map(role_id => ({ role_id, notification_type: 'EMAIL' })),
                     ...form.notify_user_ids.map(user_id => ({ user_id, notification_type: 'EMAIL' })),
                 ];
-                await eventsAPI.create({
-                    ...form,
+                const { company_meeting_type: cmType, ...rest } = form;
+                const r = await eventsAPI.create({
+                    ...rest,
+                    // v1.94.0 — sent as an exact moment (the backend files a
+                    // company meeting by its Kampala date and time)
+                    event_date: form.event_date ? new Date(form.event_date).toISOString() : form.event_date,
+                    end_date: form.end_date ? new Date(form.end_date).toISOString() : undefined,
                     meeting_link: form.is_online ? (form.meeting_link || undefined) : undefined,
                     notifications,
+                    ...(cmType ? { company_meeting: { meeting_type: cmType }, recurrence: 'NONE' } : {}),
                 });
+                if (cmType) onSuccess(r.data.message);
             }
             draft.clear();
             onSuccess();
@@ -131,6 +142,10 @@ const CreateEventModal = ({
     };
 
     const eventCategories = categories.filter(c => c.module === 'EVENT');
+    const isMeetingType = (() => {
+        const t = eventTypes.find(x => String(x.id) === String(form.event_type_id));
+        return !!t && (t.abbreviation === 'MTG' || t.name === 'Meeting');
+    })();
     const toggleRole = (roleId) => setForm(p => ({
         ...p,
         notify_role_ids: p.notify_role_ids.includes(roleId)
@@ -189,6 +204,27 @@ const CreateEventModal = ({
                             </div>
                         </div>
 
+                        {/* v1.94.0 — an event that is a company meeting */}
+                        {!isEdit && isMeetingType && canRunMeetings && (
+                            <div className="border border-primary-200 bg-primary-50/40 rounded-lg p-3">
+                                <label className="label">Is this a company meeting?</label>
+                                <select className="input" value={form.company_meeting_type}
+                                    onChange={e => setForm(p => ({ ...p, company_meeting_type: e.target.value }))}>
+                                    <option value="">No — just an event in the calendar</option>
+                                    <option value="AGM">Yes — Annual General Meeting</option>
+                                    <option value="EGM">Yes — Extraordinary General Meeting</option>
+                                    <option value="BOARD">Yes — Board meeting</option>
+                                </select>
+                                {form.company_meeting_type && (
+                                    <p className="text-xs text-gray-600 mt-2">
+                                        The meeting is made under Meetings &amp; resolutions with this date, time and place, and this
+                                        calendar entry follows it. Set its agenda and issue the notice there — everyone on its register is
+                                        emailed with the notice. (No separate approval of the event is needed.)
+                                    </p>
+                                )}
+                            </div>
+                        )}
+
                         <div>
                             <label className="label">Title *</label>
                             <input type="text" className="input" value={form.title}
@@ -222,16 +258,19 @@ const CreateEventModal = ({
                             </div>
                         </div>
 
-                        <div>
-                            <label className="label">Recurrence</label>
+                        {!form.company_meeting_type && <div>
+                            <label className="label">Repeats</label>
                             <select className="input" value={form.recurrence}
                                 onChange={e => setForm(p => ({
                                     ...p, recurrence: e.target.value }))}>
-                                {['NONE','DAILY','WEEKLY','MONTHLY','ANNUALLY'].map(r => (
-                                    <option key={r} value={r}>{r}</option>
+                                {[['NONE', 'Does not repeat'], ['DAILY', 'Every day'], ['WEEKLY', 'Every week'], ['MONTHLY', 'Every month'], ['ANNUALLY', 'Every year']].map(([r, l]) => (
+                                    <option key={r} value={r}>{l}</option>
                                 ))}
                             </select>
-                        </div>
+                            {form.recurrence !== 'NONE' && (
+                                <p className="text-[11px] text-gray-400 mt-1">Listed once (with its next date); the calendar shows every date.</p>
+                            )}
+                        </div>}
 
                         <div>
                             <label className="label">Description</label>
@@ -275,7 +314,7 @@ const CreateEventModal = ({
                             own comment on why editEvent doesn't touch them);
                             "Notify Everyone" is a plain flag on the event
                             itself, so it stays editable either way. */}
-                        <div className="border border-gray-200 rounded-lg p-3 space-y-3">
+                        {!form.company_meeting_type && <div className="border border-gray-200 rounded-lg p-3 space-y-3">
                             <p className="text-sm font-medium text-gray-700">
                                 Notify by email once approved
                             </p>
@@ -332,7 +371,7 @@ const CreateEventModal = ({
                                     cancel and recreate this event if those need to change.
                                 </p>
                             )}
-                        </div>
+                        </div>}
 
                         <div className="flex justify-end gap-3 pt-2">
                             <button type="button" onClick={onClose}
@@ -447,8 +486,17 @@ const ExtendEventModal = ({ isOpen, onClose, onSuccess, event }) => {
 // ============================================================
 // MAIN EVENTS PAGE
 // ============================================================
+const REPEAT_LABEL = { DAILY: 'every day', WEEKLY: 'every week', MONTHLY: 'every month', ANNUALLY: 'every year' };
+
 const EventsPage = () => {
-    const { hasPermission, user } = useAuth();
+    const { hasPermission, hasRole, user } = useAuth();
+    // v1.94.0 — calendar (default) or list, kept in the address (?view=list)
+    const [searchParams, setSearchParams] = useSearchParams();
+    const view = searchParams.get('view') === 'list' ? 'list' : 'calendar';
+    const setView = (v) => { const p = new URLSearchParams(searchParams); if (v === 'list') p.set('view', 'list'); else p.delete('view'); setSearchParams(p, { replace: true }); };
+    const [notice, setNotice] = useState(null);
+    const [reloadKey, setReloadKey] = useState(0);
+    const canRunMeetings = hasPermission('MEETING_MANAGE') || hasRole(['Admin', 'Director', 'Secretary', 'Assistant Secretary']);
     const confirm = useConfirm();
     const [events,      setEvents]      = useState([]);
     const [categories,  setCategories]  = useState([]);
@@ -472,8 +520,9 @@ const EventsPage = () => {
     const [allUsers,     setAllUsers]     = useState([]);
     const [googleStatus, setGoogleStatus] = useState(null);
 
+    const isSystem = (row) => row.source && row.source !== 'MANUAL'; // v1.94.0 — follows its meeting / the incorporation date
     const canEdit = (row) =>
-        row.status === 'DRAFT' &&
+        !isSystem(row) && row.status === 'DRAFT' &&
         (row.created_by === user?.id || hasPermission('EVENT_APPROVE'));
 
     const openEditModal = (row) => {
@@ -556,6 +605,27 @@ const EventsPage = () => {
         }
     };
 
+    // v1.94.0 — an event of the type "Meeting" made a company meeting
+    const handleMakeMeeting = async (row) => {
+        const type = await confirm({
+            title: 'Make it a company meeting',
+            message: 'Which meeting is it? Type AGM, EGM or BOARD. The meeting is made under Meetings & resolutions with this date, time and place, and this event follows it from then on.',
+            requireInput: true,
+            confirmLabel: 'Make it a meeting',
+        });
+        if (!type) return;
+        setActionLoading(row.id);
+        try {
+            const r = await eventsAPI.makeMeeting(row.id, { meeting_type: String(type).trim().toUpperCase() });
+            setNotice(r.data.message);
+            loadEvents(); setReloadKey(k => k + 1);
+        } catch (err) {
+            setError(getErrorMessage(err));
+        } finally {
+            setActionLoading(null);
+        }
+    };
+
     const handleComplete = async (id) => {
         const ok = await confirm({
             title: 'Complete Event',
@@ -607,6 +677,14 @@ const EventsPage = () => {
                         {row.event_type}
                         {row.location && ` • ${row.location}`}
                     </p>
+                    {row.source === 'MEETING' && row.meeting_id && (
+                        <Link to={`/meetings/${row.meeting_id}`} className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-primary-700 hover:underline">
+                            <BuildingOffice2Icon className="h-3.5 w-3.5" />Company meeting — open it
+                        </Link>
+                    )}
+                    {row.source === 'ANNIVERSARY' && (
+                        <p className="mt-1 text-xs text-violet-700">Every member is told on the day</p>
+                    )}
                     {row.is_online && (
                         row.meeting_link ? (
                             <a href={row.meeting_link} target="_blank" rel="noreferrer"
@@ -638,10 +716,16 @@ const EventsPage = () => {
             header: 'Date',
             render: row => (
                 <div>
+                    {row.repeats && (
+                        <p className="text-xs text-violet-700 flex items-center gap-1">
+                            <ArrowPathIcon className="h-3.5 w-3.5" />Repeats {REPEAT_LABEL[row.recurrence]}
+                        </p>
+                    )}
                     <p className="text-sm text-gray-900">
-                        {formatDateTime(row.event_date)}
+                        {row.repeats && row.next_occurrence ? <>Next: {formatDateTime(row.next_occurrence)}</> : formatDateTime(row.event_date)}
                     </p>
-                    {row.end_date && (
+                    {row.repeats && <p className="text-[11px] text-gray-400">First: {formatDate(row.event_date)}</p>}
+                    {!row.repeats && row.end_date && (
                         <p className="text-xs text-gray-400">
                             Until {formatDateTime(row.end_date)}
                         </p>
@@ -684,7 +768,18 @@ const EventsPage = () => {
                             <PencilIcon className="h-4 w-4" />
                         </button>
                     )}
-                    {['DRAFT','PENDING_APPROVAL'].includes(row.status) &&
+                    {!isSystem(row) && canRunMeetings && row.event_type === 'Meeting' &&
+                     !['CANCELLED', 'COMPLETED'].includes(row.status) && (
+                        <button
+                            onClick={() => handleMakeMeeting(row)}
+                            disabled={actionLoading === row.id}
+                            className="p-1.5 rounded-lg bg-primary-50 text-primary-700 hover:bg-primary-100 transition-colors"
+                            title="Make it a company meeting (AGM / EGM / board)"
+                        >
+                            <BuildingOffice2Icon className="h-4 w-4" />
+                        </button>
+                    )}
+                    {!isSystem(row) && ['DRAFT','PENDING_APPROVAL'].includes(row.status) &&
                      hasPermission('EVENT_APPROVE') && (
                         <button
                             onClick={() => handleApprove(row.id)}
@@ -696,7 +791,7 @@ const EventsPage = () => {
                             <CheckIcon className="h-4 w-4" />
                         </button>
                     )}
-                    {row.status === 'APPROVED' && hasPermission('EVENT_MANAGE') && (
+                    {!isSystem(row) && row.status === 'APPROVED' && hasPermission('EVENT_MANAGE') && (
                         <button
                             onClick={() => setExtendingRecord(row)}
                             disabled={actionLoading === row.id}
@@ -707,7 +802,7 @@ const EventsPage = () => {
                             <ClockIcon className="h-4 w-4" />
                         </button>
                     )}
-                    {row.status === 'APPROVED' && hasPermission('EVENT_MANAGE') && (
+                    {!isSystem(row) && row.status === 'APPROVED' && hasPermission('EVENT_MANAGE') && (
                         <button
                             onClick={() => handleComplete(row.id)}
                             disabled={actionLoading === row.id}
@@ -718,7 +813,7 @@ const EventsPage = () => {
                             <FlagIcon className="h-4 w-4" />
                         </button>
                     )}
-                    {!['CANCELLED','COMPLETED'].includes(row.status) &&
+                    {!isSystem(row) && !['CANCELLED','COMPLETED'].includes(row.status) &&
                      hasPermission('EVENT_MANAGE') && (
                         <button
                             onClick={() => handleCancel(row.id)}
@@ -749,17 +844,36 @@ const EventsPage = () => {
                 title="Events"
                 subtitle="Company calendar — meetings, deadlines and anniversaries"
                 actions={
-                    hasPermission('EVENT_CREATE') && (
-                        <button
-                            onClick={() => { setEditingRecord(null); setShowCreate(true); }}
-                            className="btn-primary flex items-center gap-2"
-                        >
-                            <PlusIcon className="h-4 w-4" />
-                            New Event
-                        </button>
-                    )
+                    <div className="flex items-center gap-2">
+                        {/* v1.94.0 — calendar (default) or list */}
+                        <div className="inline-flex rounded-lg border border-gray-200 overflow-hidden" data-tour="events-view">
+                            <button onClick={() => setView('calendar')}
+                                className={`px-3 py-1.5 text-sm flex items-center gap-1 ${view === 'calendar' ? 'bg-primary-700 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}>
+                                <CalendarDaysIcon className="h-4 w-4" />Calendar
+                            </button>
+                            <button onClick={() => setView('list')}
+                                className={`px-3 py-1.5 text-sm flex items-center gap-1 ${view === 'list' ? 'bg-primary-700 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}>
+                                <ListBulletIcon className="h-4 w-4" />List
+                            </button>
+                        </div>
+                        {hasPermission('EVENT_CREATE') && (
+                            <button
+                                onClick={() => { setEditingRecord(null); setShowCreate(true); }}
+                                className="btn-primary flex items-center gap-2"
+                            >
+                                <PlusIcon className="h-4 w-4" />
+                                New Event
+                            </button>
+                        )}
+                    </div>
                 }
             />
+
+            {notice && (
+                <div className="mb-4 rounded-lg bg-green-50 border border-green-200 px-4 py-2 text-sm text-green-800 flex justify-between gap-3">
+                    <span>{notice}</span><button className="text-green-700" onClick={() => setNotice(null)}>×</button>
+                </div>
+            )}
 
             {error && (
                 <div className="mb-4">
@@ -767,6 +881,9 @@ const EventsPage = () => {
                 </div>
             )}
 
+            {view === 'calendar' && <EventsCalendar reloadKey={reloadKey} />}
+
+            {view === 'list' && <>
             {/* Status Filter */}
             <div className="card mb-6">
                 <div className="flex gap-2 flex-wrap">
@@ -792,11 +909,14 @@ const EventsPage = () => {
                 pagination={pagination}
                 onPageChange={setPage}
             />
+            <p className="text-xs text-gray-400 mt-2">A repeating event is listed once, with its next date; the calendar shows every date.</p>
+            </>}
 
             <CreateEventModal
                 isOpen={showCreate}
                 onClose={closeModal}
-                onSuccess={loadEvents}
+                onSuccess={(msg) => { loadEvents(); setReloadKey(k => k + 1); if (typeof msg === 'string') setNotice(msg); }}
+                canRunMeetings={canRunMeetings}
                 categories={categories}
                 eventTypes={eventTypes}
                 editingRecord={editingRecord}

@@ -6,7 +6,8 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useSearchParams, useParams, Link } from 'react-router-dom';
-import { documentsAPI, categoriesAPI, staffAccessAPI, usersAPI, certificatesAPI } from '../../api/endpoints';
+import { documentsAPI, categoriesAPI, staffAccessAPI, usersAPI, certificatesAPI, meetingsAPI } from '../../api/endpoints';
+import useLaws from '../../hooks/useLaws'; // v1.94.0 — the Act adopted now
 import { formatDate, formatFileSize, getErrorMessage, truncate, getUploadUrl } from '../../utils/helpers';
 import {
     meetingAgendaTemplate, meetingMinutesTemplate, receiptTemplate, resolutionTemplate,
@@ -37,6 +38,7 @@ import {
     PencilSquareIcon,
     TrashIcon,
     ArrowUturnLeftIcon,
+    ScaleIcon,
 } from '@heroicons/react/24/outline';
 import { useTabParam } from '../../hooks/useTabParam'; // v1.71.0 — tab kept in the address
 import { useNewParam } from '../../hooks/useNewParam'; // v1.71.0 — "+ New" menu
@@ -1402,6 +1404,34 @@ const DocumentsPage = () => {
             .then(r => setCategories(r.data.data)).catch(() => {});
     }, [loadDocuments, loadPendingSignatures]);
 
+    // v1.94.0 — a statutory document citing an Act other than the one
+    // adopted now can be re-issued under it (a new draft; the old one kept)
+    const { citation } = useLaws();
+    const currentCompaniesAct = citation('COMPANIES');
+    const canReissue = hasRole(['Admin', 'Secretary', 'Assistant Secretary', 'Director']);
+    const citesOlderAct = (row) => row.statutory && row.cited_act && currentCompaniesAct
+        && row.cited_act !== currentCompaniesAct && !['SUPERSEDED', 'DELETED'].includes(row.status);
+    const handleReissue = async (row) => {
+        const reason = await confirm({
+            title: `Re-issue under the ${currentCompaniesAct}`,
+            message: `${row.reference_code} cites the ${row.cited_act}. A new version citing the ${currentCompaniesAct} (with its section numbers) is made as a draft — approve it to collect the signatures again. ${row.reference_code} is kept as superseded. Why is it re-issued?`,
+            requireInput: true,
+            confirmLabel: 'Re-issue',
+        });
+        if (!reason) return;
+        setActionLoading(row.id);
+        try {
+            const r = await meetingsAPI.reissueDocument(row.id, { reason });
+            setError(null);
+            loadDocuments();
+            await confirm({ title: 'Re-issued', message: r.data.message, confirmLabel: 'OK', cancelLabel: 'Close' });
+        } catch (err) {
+            setError(getErrorMessage(err));
+        } finally {
+            setActionLoading(null);
+        }
+    };
+
     const handleApprove = async (id) => {
         setActionLoading(id);
         try {
@@ -1564,7 +1594,16 @@ const DocumentsPage = () => {
         },
         {
             header: 'Status',
-            render: row => <StatusBadge status={row.status} />,
+            render: row => (
+                <div>
+                    <StatusBadge status={row.status} />
+                    {citesOlderAct(row) && (
+                        <p className="mt-1 text-[11px] text-amber-700" title={`The Act adopted now is the ${currentCompaniesAct}`}>
+                            Cites the {row.cited_act}
+                        </p>
+                    )}
+                </div>
+            ),
         },
         {
             header: 'Actions',
@@ -1588,6 +1627,16 @@ const DocumentsPage = () => {
                     >
                         <ArrowDownTrayIcon className="h-4 w-4" />
                     </button>
+                    {citesOlderAct(row) && canReissue && (
+                        <button
+                            onClick={() => handleReissue(row)}
+                            disabled={actionLoading === row.id}
+                            className="p-1.5 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100 transition-colors"
+                            title={`Re-issue under the ${currentCompaniesAct}`}
+                        >
+                            <ScaleIcon className="h-4 w-4" />
+                        </button>
+                    )}
                     {row.status === 'DRAFT' && hasPermission('DOCUMENT_APPROVE') && (
                         <button
                             onClick={() => handleApprove(row.id)}

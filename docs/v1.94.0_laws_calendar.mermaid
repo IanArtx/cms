@@ -1,0 +1,29 @@
+%% v1.94.0 — laws cited in versions; meetings, the anniversary and repeating events in the calendar
+flowchart TD
+    subgraph LAW["Office › Laws — one Act (e.g. the Companies Act)"]
+        U["In use (ADOPTED)<br/>citation, heading, section of each provision"] -->|"Prepare a new version<br/>(Secretary / Asst. Secretary / Admin)"| D["Being prepared (DRAFT)<br/>a copy — change citation, heading,<br/>in force from, section numbers"]
+        S["Earlier versions (SUPERSEDED)<br/>kept with their numbers"] -->|"Start from this one"| D
+        D -->|"Send to the Directors"| P["Waiting (PENDING_APPROVAL)"]
+        P -->|"Director approves<br/>(not the preparer)"| U2["New version in use"]
+        P -->|"Director rejects (reason)"| R["Not approved"]
+        D & P -->|"Withdraw (reason)"| W["Withdrawn"]
+        U2 -. "the one it replaces" .-> S
+    end
+    subgraph CITE["Where the version in use is cited"]
+        U2 --> C1["Meeting documents: heading + (s.144, Companies Act, Cap. 106)"]
+        U2 --> C2["Share capital notes and checks"]
+        U2 --> C3["Annual financial statements (version in force at the year end)"]
+        U2 --> C4["Tax › Settings: each rate's section"]
+        C1 --> OLD{"A document made<br/>under an earlier version?"}
+        OLD -->|"keeps its Act"| K["unchanged"]
+        OLD -->|"Documents › Re-issue (reason)"| NEW["New draft version citing the Act in use;<br/>old one SUPERSEDED; approve and sign again"]
+    end
+    subgraph CAL["Events — the calendar"]
+        M["Meeting made / changed / notice / opened /<br/>closed / cancelled (Meetings & resolutions)"] --> E["Its calendar entry follows<br/>(no separate approval)"]
+        M -->|"notice issued"| N["Email to everyone on the register"]
+        EV["New Event, type Meeting:<br/>Is this a company meeting? AGM / EGM / Board"] --> M
+        EX["Existing Meeting-type event:<br/>Make it a company meeting"] --> M
+        INC["Date of incorporation (Tax › Registration)"] --> A["Anniversary, every year"]
+        A -->|"on the day"| ALL["Every member told (once)"]
+        E & A --> V["Calendar view (default): every date<br/>List view: one row per event, next date"]
+    end

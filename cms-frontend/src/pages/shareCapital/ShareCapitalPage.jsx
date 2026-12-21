@@ -35,6 +35,7 @@ import StatusBadge from '../../components/common/StatusBadge';
 import { useAuth } from '../../contexts/AuthContext';
 import { useConfirm } from '../../contexts/ConfirmContext';
 import { RegisteredByMemberTab } from './RegisteredByMember'; // v1.81.0
+import useLaws from '../../hooks/useLaws'; // v1.94.0 — the Companies Act cited
 import {
     ScaleIcon,
     ExclamationTriangleIcon,
@@ -381,6 +382,7 @@ const OpeningConversionPanel = ({ overview, canConvert, onDone }) => {
 };
 
 const OverviewTab = ({ overview, canConvert, canEditRegistered, onReload, onOpenStatement }) => {
+    const { cite } = useLaws(); // v1.94.0 — the Act as adopted under Laws
     const cur = overview.currencyCode || '';
     const reg = overview.registeredShares;
     const usedPct = reg ? Math.min(100, (overview.sharesInIssue / reg) * 100) : null;
@@ -431,7 +433,7 @@ const OverviewTab = ({ overview, canConvert, canEditRegistered, onReload, onOpen
                             <strong>{whole(overview.sharesBeyondRegistered)} share(s)</strong> ({cur} {money(overview.excessNominalValue, 0)} at nominal value)
                             have been allotted beyond the {whole(reg)} registered. The system keeps allotting (the companies issue
                             shares monthly) but the registered share capital should be increased: an ordinary resolution of the
-                            members, then notice to the Registrar (Companies Act 2012 s.72–73 — confirm the filing deadline with URSB).
+                            members, then notice to the Registrar ({cite('COMPANIES.ALTER_SHARE_CAPITAL_NOTICE')} — confirm the filing deadline with URSB).
                             Record the new number under <em>Changes</em> once it is registered.
                         </Note>
                     ) : (
@@ -473,7 +475,7 @@ const OverviewTab = ({ overview, canConvert, canEditRegistered, onReload, onOpen
                     <h3 className="text-base font-semibold text-gray-900 mb-2">Returns of allotment</h3>
                     <p className="text-sm text-gray-600 mb-2">
                         Every allotment must be reported to the Registrar within {overview.allotmentReturnDays} days
-                        (Companies Act 2012 s.61). Most practical: one return per month.
+                        ({cite('COMPANIES.RETURN_OF_ALLOTMENT')}). Most practical: one return per month.
                     </p>
                     <p className="text-sm">Not yet filed: <strong>{whole(overview.returns.pending)}</strong> allotment(s)
                         {overview.returns.overdue > 0 && <span className="text-red-600 font-semibold"> — {whole(overview.returns.overdue)} overdue</span>}
@@ -959,6 +961,7 @@ const ChangesTab = ({ overview, userId, canPropose, onReload }) => {
 // ALLOTMENTS & RETURNS
 // ============================================================
 const AllotmentsTab = ({ canFile, onReload }) => {
+    const { cite } = useLaws(); // v1.94.0
     const [rows, setRows] = useState([]);
     const [pendingOnly, setPendingOnly] = useState(false);
     const [selected, setSelected] = useState({});
@@ -996,7 +999,7 @@ const AllotmentsTab = ({ canFile, onReload }) => {
     return (
         <div>
             <Note>
-                A return of allotment (URSB form) must be filed within 60 days of each allotment (Companies Act 2012 s.61; late
+                A return of allotment (URSB form) must be filed within 60 days of each allotment ({cite('COMPANIES.RETURN_OF_ALLOTMENT')}; late
                 filing carries a fine). Tick the allotments a return covers — usually a whole month — and mark them filed with
                 the URSB reference. Splits and consolidations are converted holdings, not new allotments, and are listed for the
                 record only.

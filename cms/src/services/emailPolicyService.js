@@ -38,7 +38,7 @@ const KINDS = [
         description: 'Email verification, password resets, new-device and account-security alerts, invitations — always sent.',
         types: ['SECURITY', 'ACCOUNT_SECURITY', 'INVITATION', 'ACCESS_RULE_CHANGED'] }, // v1.89.0 — a change to one's own access
     { key: 'MEETINGS', label: 'Meetings and resolutions', description: 'Minutes, proxies, resolutions to sign or file, registers.',
-        prefixes: ['MEETING_', 'RESOLUTION'], types: ['WRITTEN_RESOLUTION', 'PROXY_FORM', 'CERTIFIED_RESOLUTION', 'ATTENDANCE_REGISTER'] },
+        prefixes: ['MEETING_', 'RESOLUTION', 'LAW_'], types: ['WRITTEN_RESOLUTION', 'PROXY_FORM', 'CERTIFIED_RESOLUTION', 'ATTENDANCE_REGISTER'] },
     { key: 'EVENTS', label: 'Events and reminders', description: 'Approved events and their changes.', prefixes: ['EVENT_'] },
     { key: 'REQUISITIONS', label: 'Requisitions', description: 'Requests, approvals, money released, receipts.', prefixes: ['REQUISITION_'] },
     { key: 'PAYMENTS', label: 'Payments, transfers and approvals of money', description: 'Transfers, payment confirmations and acknowledgements, reversals, money entries.',

@@ -21,6 +21,71 @@ const { getBranding } = require('../services/emailTemplates');
 const googleCalendarService = require('../services/googleCalendarService');
 const logger = require('../config/logger');
 const { assertNotOwnRecord } = require('../services/approvalGuard'); // v1.72.0
+const calendar = require('../services/calendarService'); // v1.94.0 — meetings, anniversary, repeating events
+
+// ============================================================
+// v1.94.0 — entries the system keeps follow their source: a meeting's
+// entry changes with the meeting, the anniversary with the incorporation
+// date. They are not edited, approved, extended or cancelled here.
+// ============================================================
+const onlyManual = asyncHandler(async (req, res, next) => {
+    if (!(await calendar.ready())) return next();
+    const r = await query(`
+        SELECT e.source, e.meeting_id, m.title AS meeting_title
+        FROM events e LEFT JOIN company_meetings m ON m.id = e.meeting_id WHERE e.id = $1`, [Number(req.params.id) || 0]);
+    const e = r.rows[0];
+    if (e && e.source === 'MEETING') {
+        throw createError.conflict(`This entry follows the meeting "${e.meeting_title || ''}" — change, cancel or close it on the meeting's page (Meetings & resolutions); the calendar follows.`);
+    }
+    if (e && e.source === 'ANNIVERSARY') {
+        throw createError.conflict('The anniversary follows the date of incorporation under Tax › Registration — change it there.');
+    }
+    return next();
+});
+
+// The system's own entries are made at most once a minute, when the
+// calendar is looked at (and every night by the scheduler).
+let lastEnsure = 0;
+const ensureSystemEntries = async () => {
+    if (Date.now() - lastEnsure < 60 * 1000) return;
+    lastEnsure = Date.now();
+    try {
+        await calendar.ensureMeetingEvents();
+        await calendar.ensureAnniversaryEvent();
+    } catch (err) {
+        logger.warn(`Calendar entries not brought up to date: ${err.message}`);
+    }
+};
+
+// A meeting's time, in Kampala, from an event's moment
+const kampalaDateTime = (iso) => {
+    const p = calendar.localParts(iso);
+    const pad = (n) => String(n).padStart(2, '0');
+    return { date: `${p.y}-${pad(p.m + 1)}-${pad(p.day)}`, time: `${pad(p.h)}:${pad(p.mi)}` };
+};
+
+// The meeting an event stands for (v1.94.0: "the way around if a
+// scheduled event is a meeting")
+const meetingFieldsFromEvent = (ev, cm) => {
+    const start = kampalaDateTime(ev.event_date);
+    const end = ev.end_date ? kampalaDateTime(ev.end_date) : null;
+    const online = !!ev.is_online;
+    const mode = online ? (ev.location ? 'HYBRID' : 'VIRTUAL') : 'PHYSICAL';
+    return {
+        meeting_type: cm.meeting_type,
+        title: ev.title,
+        meeting_date: start.date,
+        start_time: start.time,
+        end_time: end && end.date === start.date ? end.time : undefined,
+        venue: ev.location || undefined,
+        mode,
+        virtual_link: ev.meeting_link || undefined,
+        financial_year: cm.financial_year || undefined,
+        chairperson_user_id: cm.chairperson_user_id || undefined,
+        secretary_user_id: cm.secretary_user_id || undefined,
+    };
+};
+
 
 // ============================================================
 // CREATE EVENT
@@ -42,6 +107,24 @@ const createEvent = asyncHandler(async (req, res) => {
         meeting_link,      // manual override — if given, no Google Meet auto-creation is attempted
         notify_all_users,
     } = req.body;
+
+    // v1.94.0 — an event that is a company meeting (AGM / EGM / board):
+    // the meeting is made, and its calendar entry follows it.
+    if (req.body.company_meeting && req.body.company_meeting.meeting_type) {
+        const et = (await query('SELECT name, abbreviation FROM event_types WHERE id = $1', [event_type_id])).rows[0];
+        if (!et || (et.abbreviation !== 'MTG' && et.name !== 'Meeting')) {
+            throw createError.badRequest('Only an event of the type "Meeting" can be made a company meeting.');
+        }
+        const { createMeetingRecord } = require('./meetingsController');
+        const m = await createMeetingRecord(req.user, meetingFieldsFromEvent({
+            title, event_date, end_date, location, is_online, meeting_link,
+        }, req.body.company_meeting), { ip: req.ip });
+        const ev = (await query(`
+            SELECT e.id, r.reference_code FROM events e JOIN references_registry r ON r.id = e.reference_id WHERE e.meeting_id = $1`, [m.id])).rows[0];
+        return sendCreated(res, {
+            event_id: ev ? ev.id : null, reference: ev ? ev.reference_code : null, meeting_id: m.id, status: 'APPROVED',
+        }, `Meeting "${m.title}" made and put in the calendar. Open it under Meetings & resolutions to set the agenda and issue the notice — everyone on its register is emailed then.`);
+    }
 
     // Captured inside the transaction, used just after it commits —
     // the Google Meet call below is a slow external network request
@@ -896,6 +979,7 @@ const completeEvent = asyncHandler(async (req, res) => {
 // GET /api/events?status=APPROVED&from_date=2026-01-01
 // ============================================================
 const getAllEvents = asyncHandler(async (req, res) => {
+    await ensureSystemEntries(); // v1.94.0
     const { status, event_type_id, from_date, to_date } = req.query;
     const { page, limit, offset } = getPagination(req.query);
 
@@ -911,8 +995,10 @@ const getAllEvents = asyncHandler(async (req, res) => {
         p++; conditions.push(`e.event_type_id = $${p}`);
         params.push(event_type_id);
     }
+    // v1.94.0 — a repeating event is one row (it shows its next date), so
+    // a date filter never hides it
     if (from_date) {
-        p++; conditions.push(`e.event_date >= $${p}`);
+        p++; conditions.push(`(e.event_date >= $${p} OR COALESCE(e.recurrence, 'NONE') <> 'NONE')`);
         params.push(from_date);
     }
     if (to_date) {
@@ -948,6 +1034,8 @@ const getAllEvents = asyncHandler(async (req, res) => {
             e.created_by,
             e.category_id,
             e.event_type_id,
+            e.approved_at,
+            ${(await calendar.ready()) ? 'e.source, e.meeting_id, cm.status AS meeting_status,' : `'MANUAL' AS source, NULL::int AS meeting_id,`}
             r.reference_code,
             r.public_id,
             et.name      AS event_type,
@@ -966,12 +1054,25 @@ const getAllEvents = asyncHandler(async (req, res) => {
         JOIN  categories cat        ON cat.id = e.category_id
         JOIN  category_paths cp     ON cp.category_id = e.category_id
         JOIN  users u               ON u.id  = e.created_by
+        ${(await calendar.ready()) ? 'LEFT JOIN company_meetings cm ON cm.id = e.meeting_id' : ''}
         ${where}
         ORDER BY e.event_date ASC
         LIMIT $${p + 1} OFFSET $${p + 2}
     `, params);
 
-    sendPaginated(res, result.rows, total, page, limit);
+    // v1.94.0 — a repeating event shows when it next falls
+    const now = new Date();
+    const rows = result.rows.map(row => {
+        if (!calendar.isRepeating(row)) return { ...row, repeats: false };
+        const next = row.status === 'CANCELLED' ? null : calendar.nextOccurrence(row, now);
+        return {
+            ...row,
+            repeats: true,
+            next_occurrence: next ? next.toISOString() : null,
+            days_until_event: next ? Math.floor((next.getTime() - now.getTime()) / 86400000) : null,
+        };
+    });
+    sendPaginated(res, rows, total, page, limit);
 });
 
 // ============================================================
@@ -1034,6 +1135,16 @@ const getEventById = asyncHandler(async (req, res) => {
 // ============================================================
 const getUpcomingEvents = asyncHandler(async (req, res) => {
     const days = parseInt(req.query.days) || 90;
+    // v1.94.0 — repeating events (e.g. the anniversary) by their next date
+    if (await calendar.ready()) {
+        await ensureSystemEntries();
+        const from = new Date();
+        const to = new Date(from.getTime() + days * 86400000);
+        const list = await calendarOccurrences(from, to, { approvedOnly: true });
+        return sendSuccess(res, list.slice(0, 20).map(o => ({
+            ...o, days_until_event: Math.floor((new Date(o.event_date).getTime() - from.getTime()) / 86400000),
+        })));
+    }
 
     const result = await query(`
         SELECT
@@ -1062,6 +1173,85 @@ const getUpcomingEvents = asyncHandler(async (req, res) => {
 });
 
 // ============================================================
+// v1.94.0 — THE CALENDAR
+// GET /api/events/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD
+// Every date an event falls on between from and to (a repeating event
+// once per date); cancelled ones are left out unless ?cancelled=1.
+// ============================================================
+const calendarOccurrences = async (from, to, { approvedOnly = false, withCancelled = false } = {}) => {
+    const r = await query(`
+        SELECT e.id, e.title, e.location, e.event_date, e.end_date, e.recurrence, e.status, e.is_online, e.meeting_link,
+               e.meeting_provider, e.source, e.meeting_id, e.description, r.reference_code, et.name AS event_type,
+               cm.status AS meeting_status, cm.meeting_type
+        FROM   events e
+        JOIN   references_registry r ON r.id = e.reference_id
+        JOIN   event_types et ON et.id = e.event_type_id
+        LEFT JOIN company_meetings cm ON cm.id = e.meeting_id
+        WHERE  (e.event_date <= $2 AND COALESCE(e.end_date, e.event_date) >= $1 OR COALESCE(e.recurrence, 'NONE') <> 'NONE')
+          AND  ${approvedOnly ? `e.status = 'APPROVED'` : withCancelled ? 'TRUE' : `e.status <> 'CANCELLED'`}
+        ORDER  BY e.event_date`, [from.toISOString(), to.toISOString()]);
+    const out = [];
+    for (const e of r.rows) {
+        if (calendar.isRepeating(e) && e.status === 'CANCELLED' && !withCancelled) continue;
+        for (const o of calendar.occurrences(e, from, to)) {
+            out.push({
+                ...e,
+                description: undefined,
+                event_date: o.start.toISOString(),
+                end_date: o.end ? o.end.toISOString() : null,
+                first_date: new Date(e.event_date).toISOString(),
+                occurrence: o.index,
+                repeats: calendar.isRepeating(e),
+            });
+        }
+    }
+    out.sort((a, b) => a.event_date.localeCompare(b.event_date));
+    return out;
+};
+
+const getCalendar = asyncHandler(async (req, res) => {
+    if (!(await calendar.ready())) throw createError.conflict('The calendar needs the v1.94.0 database update.');
+    await ensureSystemEntries();
+    const re = /^\d{4}-\d{2}-\d{2}$/;
+    const today = new Date();
+    const fromS = re.test(String(req.query.from || '')) ? req.query.from : `${today.getUTCFullYear()}-${String(today.getUTCMonth() + 1).padStart(2, '0')}-01`;
+    const from = new Date(`${fromS}T00:00:00+03:00`);
+    const toS = re.test(String(req.query.to || '')) ? req.query.to : null;
+    const to = toS ? new Date(`${toS}T23:59:59+03:00`) : new Date(from.getTime() + 42 * 86400000);
+    if (to < from) throw createError.badRequest('"to" must be on or after "from".');
+    if (to.getTime() - from.getTime() > 400 * 86400000) throw createError.badRequest('Ask for at most about a year at a time.');
+    sendSuccess(res, await calendarOccurrences(from, to, { withCancelled: req.query.cancelled === '1' }));
+});
+
+// ============================================================
+// v1.94.0 — MAKE AN EVENT A COMPANY MEETING
+// POST /api/events/:id/make-meeting  body { meeting_type, financial_year?, chairperson_user_id?, secretary_user_id? }
+// An event of the type "Meeting" already in the calendar becomes an AGM,
+// EGM or board meeting; from then on its entry follows the meeting.
+// ============================================================
+const makeMeeting = asyncHandler(async (req, res) => {
+    if (!(await calendar.ready())) throw createError.conflict('This needs the v1.94.0 database update.');
+    const ev = (await query(`
+        SELECT e.*, et.name AS type_name, et.abbreviation FROM events e JOIN event_types et ON et.id = e.event_type_id WHERE e.id = $1`,
+    [Number(req.params.id) || 0])).rows[0];
+    if (!ev) throw createError.notFound('Event not found');
+    if (ev.source !== 'MANUAL') throw createError.conflict('This entry is already kept by the system.');
+    if (ev.abbreviation !== 'MTG' && ev.type_name !== 'Meeting') throw createError.badRequest('Only an event of the type "Meeting" can be made a company meeting.');
+    if (['CANCELLED', 'COMPLETED'].includes(ev.status)) throw createError.conflict('This event is cancelled or completed.');
+    if (!['AGM', 'EGM', 'BOARD'].includes(req.body.meeting_type)) throw createError.badRequest('Choose the kind of meeting: AGM, EGM or BOARD.');
+    const { createMeetingRecord } = require('./meetingsController');
+    // this event becomes the meeting's calendar entry (no second one is made)
+    const m = await createMeetingRecord(req.user, meetingFieldsFromEvent(ev, req.body), { ip: req.ip, linkEventId: ev.id });
+    await logAction(req.user.id, ACTIONS.MEETING_EVENT_SYNCED, MODULES.EVENTS, {
+        ipAddress: req.ip, recordType: 'events', recordId: ev.id, newValues: { meeting_id: m.id, meeting_type: m.meeting_type },
+        description: `Event "${ev.title}" made the company meeting ${m.title}`,
+    });
+    await calendar.syncMeetingEventSafe(m.id, req.user.id);
+    sendSuccess(res, { event_id: ev.id, meeting_id: m.id },
+        `This event is now the ${m.title}. Set the agenda and issue the notice under Meetings & resolutions — everyone on its register is emailed then.`);
+});
+
+// ============================================================
 // GET ALL EVENT TYPES
 // GET /api/events/types
 // ============================================================
@@ -1084,4 +1274,7 @@ module.exports = {
     getEventById,
     getUpcomingEvents,
     getEventTypes,
+    getCalendar,   // v1.94.0
+    makeMeeting,   // v1.94.0
+    onlyManual,    // v1.94.0
 };

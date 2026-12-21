@@ -47,6 +47,7 @@
 
 const { query, pool } = require('../config/database');
 const { createError } = require('../utils/errors');
+const legal = require('./legalService'); // v1.94.0 — the Companies Act cited
 const { generateReference, linkReferenceToRecord, MODULE_CODES, resolveModuleCode } = require('./referenceService');
 const { getSharePriceOn, getExchangeRateOn } = require('./sharePricingService');
 const { getOrCreateCategory } = require('./categoryService');
@@ -883,7 +884,7 @@ const createChangeRequest = async (client, {
         if (eff < today) throw createError.badRequest('A new issue price can only take effect today or on a future date.');
         if (proposed < nominalValue - EPS) {
             throw createError.badRequest(
-                `The issue price cannot be below the nominal value (${nominalValue}). Issuing shares at a discount needs a special resolution and the conditions of the Companies Act 2012 s.68 — it is not supported here.`
+                `The issue price cannot be below the nominal value (${nominalValue}). Issuing shares at a discount needs a special resolution and the conditions of the ${await legal.cite(client, 'COMPANIES.SHARES_AT_DISCOUNT')} — it is not supported here.`
             );
         }
         if (currentValue !== null && Math.abs(proposed - currentValue) < EPS) throw createError.badRequest('The proposed issue price is the same as the current one.');
@@ -1564,13 +1565,14 @@ const getOverview = async ({ includeMembers = true } = {}) => {
     let suggestedReason = null;
     const curCode = nominal ? nominal.currency_code : (price ? price.currency_code : '');
     const fmt0 = (n) => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
+    const discountCite = await legal.cite({ query }, 'COMPANIES.SHARES_AT_DISCOUNT'); // v1.94.0
     if (nominalValue !== null) {
         if (nav && nav.navPerShare !== null) {
             const roundedNav = Math.round(nav.navPerShare / ROUND_TO) * ROUND_TO;
             suggestedRounded = Math.max(nominalValue, roundedNav);
             suggestedReason = suggestedRounded === nominalValue && roundedNav < nominalValue
                 ? `Issue price kept at the nominal value of ${curCode} ${fmt0(nominalValue)}: the net asset value per share ` +
-                  `(${curCode} ${fmt0(nav.navPerShare)} as at ${nav.asOfDate}) is below nominal, and shares may not be issued below nominal value (Companies Act 2012 s.68).`
+                  `(${curCode} ${fmt0(nav.navPerShare)} as at ${nav.asOfDate}) is below nominal, and shares may not be issued below nominal value (${discountCite}).`
                 : `Issue price set to the net asset value (NAV) per share as at ${nav.asOfDate}, rounded to the nearest ${fmt0(ROUND_TO)}: ` +
                   `total equity ${curCode} ${fmt0(nav.totalEquity)} less capital pending allotment ${curCode} ${fmt0(nav.capitalPendingAllotment)} ` +
                   `= ${curCode} ${fmt0(nav.equityForShares)}, divided by ${fmt0(nav.sharesInIssue)} whole shares in issue = ` +

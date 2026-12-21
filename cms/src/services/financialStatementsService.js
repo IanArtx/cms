@@ -29,6 +29,7 @@ const { query } = require('../config/database');
 const { createError } = require('../utils/errors');
 const glService = require('./glService');
 const fxService = require('./fxService');
+const legal = require('./legalService'); // v1.94.0 — the Acts cited, as in force at the year end
 
 const { BASIS } = glService;
 
@@ -121,6 +122,11 @@ const getPackSettings = async () => {
     };
 };
 
+// v1.94.0 — the standard wording before the Acts were taken from Laws
+// (saved copies of it still follow the standard wording); filled in
+// after TEXT_SECTIONS below.
+const OLD_STANDARD = {};
+
 // The standard wording. {placeholders} are filled in from the figures
 // (see fillPlaceholders). Each can be changed per year from the pack.
 const TEXT_SECTIONS = [
@@ -136,10 +142,10 @@ const TEXT_SECTIONS = [
     { key: 'dr_auditors', group: 'Directors’ report', title: 'Auditors',
         text: '{auditors_sentence}' },
     { key: 'responsibilities', group: 'Directors’ responsibilities', title: 'Statement of directors’ responsibilities',
-        text: 'The Companies Act, 2012 of Uganda requires the directors to prepare financial statements for each financial year that give a true and fair view of the state of affairs of the company as at the end of the financial year and of its profit or loss for that year. It also requires the directors to ensure that the company keeps proper books of account that disclose, with reasonable accuracy, the financial position of the company.\n\nThe directors are responsible for safeguarding the assets of the company and for preparing financial statements in accordance with the International Financial Reporting Standard for Small and Medium-sized Entities (IFRS for SMEs) and the requirements of the Companies Act, 2012. This includes designing, implementing and maintaining internal control relevant to the preparation of financial statements that are free from material misstatement, whether due to fraud or error, selecting appropriate accounting policies, and making accounting estimates that are reasonable in the circumstances.\n\nThe directors accept responsibility for the financial statements, which have been prepared using appropriate accounting policies supported by reasonable and prudent judgements and estimates. Nothing has come to the attention of the directors to indicate that the company will not remain a going concern for at least twelve months from the date of this statement.' },
+        text: 'The {companies_act} of Uganda requires the directors to prepare financial statements for each financial year that give a true and fair view of the state of affairs of the company as at the end of the financial year and of its profit or loss for that year. It also requires the directors to ensure that the company keeps proper books of account that disclose, with reasonable accuracy, the financial position of the company.\n\nThe directors are responsible for safeguarding the assets of the company and for preparing financial statements in accordance with the International Financial Reporting Standard for Small and Medium-sized Entities (IFRS for SMEs) and the requirements of the {companies_act}. This includes designing, implementing and maintaining internal control relevant to the preparation of financial statements that are free from material misstatement, whether due to fraud or error, selecting appropriate accounting policies, and making accounting estimates that are reasonable in the circumstances.\n\nThe directors accept responsibility for the financial statements, which have been prepared using appropriate accounting policies supported by reasonable and prudent judgements and estimates. Nothing has come to the attention of the directors to indicate that the company will not remain a going concern for at least twelve months from the date of this statement.' },
     // Notes — general
     { key: 'general_info', group: 'Notes — general', title: '1. General information',
-        text: '{company} is a private limited liability company incorporated and domiciled in Uganda under the Companies Act, 2012{registration_sentence}. Its registered office is {registered_office}.' },
+        text: '{company} is a private limited liability company incorporated and domiciled in Uganda under the {companies_act}{registration_sentence}. Its registered office is {registered_office}.' },
     { key: 'basis_of_preparation', group: 'Notes — general', title: '2. Basis of preparation',
         text: 'These financial statements have been prepared in accordance with the International Financial Reporting Standard for Small and Medium-sized Entities (IFRS for SMEs) issued by the International Accounting Standards Board, under the historical cost convention. They are presented in Uganda Shillings ({currency}), the company’s functional currency, rounded to the nearest shilling. The comparative figures are for the year ended {prior_year_end}.' },
     { key: 'policy_revenue', group: 'Notes — accounting policies', title: 'Income',
@@ -151,7 +157,7 @@ const TEXT_SECTIONS = [
     { key: 'policy_financial_instruments', group: 'Notes — accounting policies', title: 'Loans, receivables and payables',
         text: 'Loans given, service fee advances and other receivables are measured at the amounts outstanding less any amounts not expected to be recovered. Loans received, members’ savings and deposits and other payables are measured at the amounts owed. Interest is recognised when it is paid or received.' },
     { key: 'policy_income_tax', group: 'Notes — accounting policies', title: 'Income tax',
-        text: 'Income tax comprises tax withheld at source that is final, and current corporate income tax payable on the taxable income for the year under the Income Tax Act. Provisional tax paid and withholding tax recoverable are shown as assets until they are set off against the tax due for the year.' },
+        text: 'Income tax comprises tax withheld at source that is final, and current corporate income tax payable on the taxable income for the year under the {income_tax_act}. Provisional tax paid and withholding tax recoverable are shown as assets until they are set off against the tax due for the year.' },
     { key: 'policy_share_capital', group: 'Notes — accounting policies', title: 'Share capital',
         text: 'Ordinary shares are classified as equity. Amounts received above the nominal value of the shares issued are shown as share premium. Capital received from members for shares not yet allotted is shown in equity as capital pending allotment. Dividends are recognised when they are declared.' },
     { key: 'policy_cash', group: 'Notes — accounting policies', title: 'Cash and cash equivalents',
@@ -176,6 +182,13 @@ const TEXT_SECTIONS = [
     { key: 'approval_text', group: 'Approval', title: 'Approval of the financial statements',
         text: 'The financial statements on the preceding pages were approved by the board of directors and signed on its behalf by:' },
 ];
+for (const s of TEXT_SECTIONS) {
+    if (!/\{(companies_act|income_tax_act)\}/.test(s.text)) continue;
+    OLD_STANDARD[s.key] = s.text
+        .replace('The {companies_act} of Uganda', 'The Companies Act, 2012 of Uganda')
+        .replace(/\{companies_act\}/g, 'Companies Act, 2012')
+        .replace(/\{income_tax_act\}/g, 'Income Tax Act');
+}
 const TEXT_KEYS = new Set(TEXT_SECTIONS.map(s => s.key));
 
 const getTexts = async (endYear) => {
@@ -626,8 +639,15 @@ const buildPack = async (endYearInput) => {
             ? `${settings.auditors} have expressed their willingness to continue in office.`
             : 'These financial statements have not been audited.',
     };
+    // v1.94.0 — the Acts as in force at the year end (the version adopted
+    // for that date under Laws)
+    ctx.companies_act = (await legal.versionAt({ query }, 'COMPANIES', cyTo)).citation;
+    ctx.income_tax_act = (await legal.versionAt({ query }, 'INCOME_TAX', cyTo)).citation;
     const texts = TEXT_SECTIONS.map(s => {
-        const raw = Object.prototype.hasOwnProperty.call(saved, s.key) ? saved[s.key] : s.text;
+        let raw = Object.prototype.hasOwnProperty.call(saved, s.key) ? saved[s.key] : s.text;
+        // wording saved before v1.94.0 that is still the old standard
+        // text follows the standard text (and so the Act adopted)
+        if (OLD_STANDARD[s.key] && raw === OLD_STANDARD[s.key]) raw = s.text;
         return { key: s.key, group: s.group, title: s.title, raw, standard: s.text, changed: raw !== s.text, text: fillPlaceholders(raw, ctx) };
     });
 

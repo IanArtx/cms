@@ -34,6 +34,7 @@
 const crypto = require('crypto');
 const { createError } = require('../utils/errors');
 const { copyObject, generateKey, toKey } = require('./storageService');
+const legal = require('./legalService'); // v1.94.0 — the laws the system cites
 
 const MANAGER_ROLES = ['Admin', 'Secretary', 'Assistant Secretary', 'Director'];
 const PRESENT_STATUSES = ['PRESENT', 'PRESENT_VIRTUAL', 'BY_PROXY'];
@@ -90,13 +91,17 @@ const getSettings = async (db) => {
         const r = await db.query('SELECT * FROM governance_settings WHERE id = 1');
         if (!r.rows.length) return { ...DEFAULT_SETTINGS };
         const row = r.rows[0];
-        return {
+        const base = {
             ...DEFAULT_SETTINGS,
             ...row,
             special_resolution_majority_pct: num(row.special_resolution_majority_pct),
             short_notice_consent_pct: num(row.short_notice_consent_pct),
             legal_references: { ...DEFAULT_SETTINGS.legal_references, ...(row.legal_references || {}) },
         };
+        // v1.94.0 — the Companies Act and its section numbers come from the
+        // version adopted under Laws (no longer typed in here)
+        if (await legal.tablesReady(db)) return legal.overlayGovernance(base, await legal.current(db));
+        return base;
     } catch (_) {
         return { ...DEFAULT_SETTINGS, ready: false };
     }

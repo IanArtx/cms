@@ -45,6 +45,8 @@ const assertMaySign = async (userId) => {
     }
 };
 const gov = require('../services/governanceService');
+const legal = require('../services/legalService'); // v1.94.0
+const calendar = require('../services/calendarService'); // v1.94.0 — meetings in the calendar
 const signatoryService = require('../services/signatoryService'); // v1.87.0 — the member's signature on a proxy form
 const { getOrCreateCategory, getOrCreateChildCategory } = require('../services/categoryService');
 
@@ -231,6 +233,10 @@ const updateGovernanceSettings = asyncHandler(async (req, res) => {
         add(k, Math.round(v * 100) / 100);
     }
     if (req.body.proxy_votes_on_show_of_hands !== undefined) add('proxy_votes_on_show_of_hands', !!req.body.proxy_votes_on_show_of_hands);
+    // v1.94.0 — the Act and its section numbers come from Laws (a version
+    // adopted by a Director); what is sent for them here is ignored.
+    const lawsManaged = await legal.tablesReady({ query });
+    if (lawsManaged) { delete req.body.act_name; delete req.body.legal_references; }
     if (req.body.act_name !== undefined) {
         const v = trimOrNull(req.body.act_name);
         if (!v || v.length > 200) throw createError.badRequest('The name of the Act is required (at most 200 characters).');
@@ -391,8 +397,12 @@ const DEFAULT_AGENDA = {
     ],
 };
 
-const createMeeting = asyncHandler(async (req, res) => {
-    requireManager(req.user);
+// v1.94.0 — the meeting is made here for both the Meetings page and the
+// Events page (an event that is a company meeting); its calendar entry
+// follows it (calendarService.syncMeetingEvent).
+const createMeetingRecord = async (user, body, { ip = null, linkEventId = null } = {}) => {
+    requireManager(user);
+    const req = { user, body, ip };
     const f = validateMeetingFields(req.body, { partial: false });
     const settings = await gov.getSettings({ query });
     if (settings.ready === false) throw createError.conflict('The meetings module is not set up yet — run the v1.79.0 database update first.');
@@ -432,6 +442,17 @@ const createMeeting = asyncHandler(async (req, res) => {
             m = (await client.query('UPDATE company_meetings SET recorded_after_event = TRUE WHERE id = $1 RETURNING *', [m.id])).rows[0];
         }
         await gov.buildRegister(client, m);
+        // v1.94.0 — made from an event already in the calendar: that event
+        // becomes the meeting's entry
+        if (linkEventId) {
+            const linked = await client.query(`
+                UPDATE events SET source = 'MEETING', meeting_id = $2, status = 'APPROVED', approved_at = COALESCE(approved_at, NOW())
+                WHERE id = $1 AND source = 'MANUAL' AND meeting_id IS NULL RETURNING id`, [linkEventId, m.id]);
+            if (!linked.rows.length) throw createError.conflict('That event is already kept by the system.');
+            await client.query(`
+                UPDATE approval_workflows SET status = 'CANCELLED', completed_at = NOW()
+                WHERE record_type = 'events' AND record_id = $1 AND status = 'PENDING'`, [linkEventId]);
+        }
         await logAction(req.user.id, ACTIONS.MEETING_CREATED, MODULES.GOVERNANCE, {
             ipAddress: req.ip, recordType: 'company_meetings', recordId: m.id,
             newValues: { reference: referenceCode, type: m.meeting_type, date: f.meeting_date, title: m.title },
@@ -439,7 +460,13 @@ const createMeeting = asyncHandler(async (req, res) => {
         });
         return m;
     });
-    sendCreated(res, normMeeting(meeting), 'Meeting created');
+    await calendar.syncMeetingEventSafe(meeting.id, user.id); // v1.94.0 — its calendar entry
+    return meeting;
+};
+
+const createMeeting = asyncHandler(async (req, res) => {
+    const meeting = await createMeetingRecord(req.user, req.body, { ip: req.ip });
+    sendCreated(res, normMeeting(meeting), 'Meeting created — it is in the calendar (Events) too.');
 });
 
 // ============================================================
@@ -737,6 +764,7 @@ const updateMeeting = asyncHandler(async (req, res) => {
             description: `Updated ${m.title}${renoticed ? ' — notice must be re-issued' : ''}`, client,
         });
     });
+    await calendar.syncMeetingEventSafe(Number(req.params.id), req.user.id); // v1.94.0 — its calendar entry follows
     const meeting = await loadMeeting({ query }, req.params.id);
     sendSuccess(res, { ...(await buildMeetingView({ query }, req.user, meeting)), renoticed },
         renoticed ? 'Saved. The meeting details changed after the notice went out — issue a fresh notice.'
@@ -980,6 +1008,7 @@ const issueNotice = asyncHandler(async (req, res) => {
         } catch (err) { logger.warn(`Meeting notice notifications failed: ${err.message}`); }
     })();
 
+    await calendar.syncMeetingEventSafe(Number(req.params.id), req.user.id); // v1.94.0 — its calendar entry follows
     const meeting = await loadMeeting({ query }, req.params.id);
     sendSuccess(res, await buildMeetingView({ query }, req.user, meeting),
         meeting.recorded_after_event ? `Notice recorded as given on ${prettyDate(meeting.notice_issued_at)}`
@@ -1033,6 +1062,7 @@ const changeNoticeDate = asyncHandler(async (req, res) => {
             description: `Notice date of ${m.title} corrected from ${oldDate} to ${newDate} (${ns.given} days' notice) — ${reason}`, client,
         });
     });
+    await calendar.syncMeetingEventSafe(Number(req.params.id), req.user.id); // v1.94.0 — its calendar entry follows
     const meeting = await loadMeeting({ query }, req.params.id);
     sendSuccess(res, await buildMeetingView({ query }, req.user, meeting),
         `Notice date corrected to ${prettyDate(meeting.notice_issued_at)}. Generate the notice document again if one was already saved with the old date.`);
@@ -1072,6 +1102,7 @@ const openMeeting = asyncHandler(async (req, res) => {
             description: `Opened ${m.title} with ${t.present} present (quorum ${t.quorum_required})`, client,
         });
     });
+    await calendar.syncMeetingEventSafe(Number(req.params.id), req.user.id); // v1.94.0 — its calendar entry follows
     const meeting = await loadMeeting({ query }, req.params.id);
     sendSuccess(res, await buildMeetingView({ query }, req.user, meeting), 'Meeting opened — the quorum is present');
 });
@@ -1191,6 +1222,7 @@ const closeMeeting = asyncHandler(async (req, res) => {
             description: `Closed ${m.title}`, client,
         });
     });
+    await calendar.syncMeetingEventSafe(Number(req.params.id), req.user.id); // v1.94.0 — its calendar entry follows
     const meeting = await loadMeeting({ query }, req.params.id);
     sendSuccess(res, await buildMeetingView({ query }, req.user, meeting), 'Meeting closed');
 });
@@ -1228,6 +1260,7 @@ const cancelMeeting = asyncHandler(async (req, res) => {
             link: `/meetings/${mt.id}`, module: 'GOVERNANCE', recordType: 'company_meetings', recordId: mt.id,
         })).catch(err => logger.warn(`Meeting cancellation notifications failed: ${err.message}`));
     }
+    await calendar.syncMeetingEventSafe(Number(req.params.id), req.user.id); // v1.94.0 — its calendar entry follows
     const meeting = await loadMeeting({ query }, req.params.id);
     sendSuccess(res, await buildMeetingView({ query }, req.user, meeting), 'Meeting cancelled');
 });
@@ -1954,6 +1987,63 @@ const saveStatutoryDocument = asyncHandler(async (req, res) => {
 });
 
 // ============================================================
+// v1.94.0 — RE-ISSUE A STATUTORY DOCUMENT UNDER THE ACT NOW ADOPTED
+// POST /api/meetings/documents/:id/reissue  body { reason }
+// A saved document keeps the Act it was made under (its snapshot). When
+// it must cite the version adopted since (e.g. URSB: "Cite the Companies
+// Act as Cap 106"), it is re-issued: a new version of the document with
+// the same content, only the Act and its section numbers taken from the
+// version now adopted. The earlier one is kept as SUPERSEDED; the new
+// one is a draft that goes through approval and signing again.
+// ============================================================
+const reissueUnderCurrentLaw = asyncHandler(async (req, res) => {
+    requireManager(req.user);
+    const reason = trimOrNull(req.body.reason) || 'Re-issued under the Act now adopted';
+    const out = await withTransaction(async (client) => {
+        const r = await client.query(`
+            SELECT d.*, rr.reference_code FROM documents d JOIN references_registry rr ON rr.id = d.reference_id
+            WHERE d.id = $1 FOR UPDATE OF d`, [Number(req.params.id) || 0]);
+        const doc = r.rows[0];
+        if (!doc) throw createError.notFound('Document not found.');
+        const t = doc.template_data || {};
+        if (doc.source !== 'SYSTEM_GENERATED' || !t.doc_kind || !DOC_KINDS[t.doc_kind]) {
+            throw createError.badRequest('Only notices, registers, minutes, proxy forms and resolutions made by the system can be re-issued this way.');
+        }
+        if (['SUPERSEDED', 'DELETED'].includes(doc.status)) throw createError.conflict('A newer version of this document already exists — re-issue that one.');
+        const law = await legal.current(client);
+        const fresh = legal.overlayGovernance(t.settings || (await gov.getSettings(client)), law);
+        const before = (t.settings && (t.settings.act_name || (t.settings.law && t.settings.law.citation))) || '—';
+        const sameAct = before === fresh.act_name
+            && JSON.stringify((t.settings && t.settings.legal_references) || {}) === JSON.stringify(fresh.legal_references);
+        if (sameAct && !req.body.force) throw createError.conflict(`This document already cites ${fresh.act_name} with the sections now adopted.`);
+        const data = { ...t, settings: fresh, reissued_from: { document_id: doc.id, reference: doc.reference_code, act: before, reason } };
+        const kind = DOC_KINDS[t.doc_kind];
+        const { referenceId, referenceCode } = await generateReference(client, 'DOC', kind.code, 'DOCUMENT', req.user.id);
+        await client.query(`UPDATE documents SET status = 'SUPERSEDED' WHERE id = $1`, [doc.id]);
+        const ins = await client.query(`
+            INSERT INTO documents (reference_id, category_id, title, document_type, source, template_id, template_data,
+                version, parent_document_id, related_record_type, related_record_id, status, created_by)
+            VALUES ($1,$2,$3,$4,'SYSTEM_GENERATED',$5,$6,$7,$8,$9,$10,'DRAFT',$11) RETURNING id`,
+        [referenceId, doc.category_id, doc.title, doc.document_type, doc.template_id, JSON.stringify(data),
+            (doc.version || 1) + 1, doc.id, doc.related_record_type, doc.related_record_id, req.user.id]);
+        const newId = ins.rows[0].id;
+        await linkReferenceToRecord(client, referenceId, newId);
+        // a proxy form lodged in the system points at its document
+        if (t.doc_kind === 'PROXY' && await proxiesReady(client)) {
+            await client.query('UPDATE meeting_proxies SET document_id = $2 WHERE document_id = $1', [doc.id, newId]);
+        }
+        await logAction(req.user.id, ACTIONS.DOCUMENT_REISSUED, MODULES.DOCUMENTS, {
+            ipAddress: req.ip, recordType: 'documents', recordId: newId,
+            oldValues: { document_id: doc.id, reference: doc.reference_code, act: before },
+            newValues: { reference: referenceCode, act: fresh.act_name, reason },
+            description: `Re-issued ${doc.reference_code} as ${referenceCode} under ${fresh.act_name} (was ${before}): ${reason}`, client,
+        });
+        return { document_id: newId, reference: referenceCode, supersedes: doc.reference_code, act: fresh.act_name, previous_act: before };
+    });
+    sendCreated(res, out, `Re-issued as ${out.reference} under ${out.act} — a draft: approve it in Documents to collect the signatures again. ${out.supersedes} is kept as superseded.`);
+});
+
+// ============================================================
 // v1.87.0 — PROXY FORMS FILLED IN THE SYSTEM (general meetings)
 // "the proxy form be fillable within the system for members who need it
 // (e.g. absent) where they can appoint members in the system or just
@@ -2224,6 +2314,6 @@ module.exports = {
     saveMinutes, closeMeeting, cancelMeeting,
     createMeetingResolution, updateResolution, recordVote, withdrawResolution, markFiled,
     createWrittenResolution, signWrittenResolution, getResolution, listResolutions, myActions,
-    documentCategories, saveStatutoryDocument,
+    documentCategories, saveStatutoryDocument, reissueUnderCurrentLaw, createMeetingRecord,
     refreshResolutionDocuments, // v1.89.0
 };

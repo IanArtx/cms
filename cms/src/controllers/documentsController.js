@@ -1206,6 +1206,10 @@ const getAllDocuments = asyncHandler(async (req, res) => {
             d.related_record_type,
             d.related_record_id,
             d.category_id,
+            -- v1.94.0 — a statutory document and the Act it cites (re-issue it
+            -- when a newer version of the Act has been adopted)
+            (d.template_data ? 'doc_kind') AS statutory,
+            d.template_data -> 'settings' ->> 'act_name' AS cited_act,
             ${archiveColsSql}
             ${txCountSql} AS transaction_count,
             r.reference_code,

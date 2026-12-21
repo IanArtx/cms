@@ -40,6 +40,12 @@ router.get('/types',
     eventsController.getEventTypes
 );
 
+// v1.94.0 — the calendar: every date events fall on between from and to
+router.get('/calendar',
+    requirePermissions(['EVENT_VIEW']),
+    eventsController.getCalendar
+);
+
 // ============================================================
 // GET ALL EVENTS
 // GET /api/events?status=APPROVED&from_date=2026-01-01
@@ -138,6 +144,7 @@ router.patch('/:id',
         body('notify_all_users').optional().isBoolean().withMessage('notify_all_users must be true or false'),
     ],
     validateRequest,
+    eventsController.onlyManual, // v1.94.0 — the system's own entries follow their source
     eventsController.editEvent
 );
 
@@ -145,10 +152,18 @@ router.patch('/:id',
 // APPROVE EVENT
 // POST /api/events/:id/approve
 // ============================================================
+// v1.94.0 — make an event of the type "Meeting" a company meeting
+// (who may: whoever runs meetings — checked with the meeting itself)
+router.post('/:id/make-meeting',
+    requirePermissions(['EVENT_VIEW']),
+    eventsController.makeMeeting
+);
+
 router.post('/:id/approve',
     requirePermissions(['EVENT_APPROVE']),
     validators.idParam('id'),
     validateRequest,
+    eventsController.onlyManual, // v1.94.0 — the system's own entries follow their source
     eventsController.approveEvent
 );
 
@@ -164,6 +179,7 @@ router.post('/:id/cancel',
             .trim().notEmpty().withMessage('A reason for cancellation is required'),
     ],
     validateRequest,
+    eventsController.onlyManual, // v1.94.0 — the system's own entries follow their source
     eventsController.cancelEvent
 );
 
@@ -182,6 +198,7 @@ router.patch('/:id/extend',
         body('reason').optional().trim(),
     ],
     validateRequest,
+    eventsController.onlyManual, // v1.94.0 — the system's own entries follow their source
     eventsController.extendEvent
 );
 
@@ -193,6 +210,7 @@ router.post('/:id/complete',
     requirePermissions(['EVENT_MANAGE']),
     validators.idParam('id'),
     validateRequest,
+    eventsController.onlyManual, // v1.94.0 — the system's own entries follow their source
     eventsController.completeEvent
 );
 

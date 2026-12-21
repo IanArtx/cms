@@ -43,6 +43,7 @@ import RecordChecksPage from './pages/reports/RecordChecksPage'; // v1.72.0
 import MoneyApprovalsPage from './pages/moneyApprovals/MoneyApprovalsPage'; // v1.73.0
 import EventsPage from './pages/events/EventsPage';
 import MeetingsPage from './pages/meetings/MeetingsPage'; // v1.79.0
+import LawsPage from './pages/laws/LawsPage'; // v1.94.0
 import MeetingDetailPage from './pages/meetings/MeetingDetailPage';
 import ResolutionDetailPage from './pages/meetings/ResolutionDetailPage';
 import DocumentsPage from './pages/documents/DocumentsPage';
@@ -175,6 +176,7 @@ function App() {
                             <Route path="capital-goals/:id" element={<CapitalGoalDetailPage />} />
                             <Route path="events" element={<EventsPage />} />
                             <Route path="meetings" element={<MeetingsPage />} />
+                            <Route path="laws" element={<LawsPage />} />
                             {/* v1.81.0 — old notifications linked here without a number */}
                             <Route path="meetings/resolutions" element={<Navigate to="/meetings?tab=resolutions" replace />} />
                             <Route path="meetings/resolutions/:rid" element={<ResolutionDetailPage />} />

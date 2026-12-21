@@ -453,6 +453,14 @@ unchanged, just add the equivalent lines to `render.yaml` and
   rebuilt or is down, add `MAINTENANCE_MODE` = `on` to the backend
   service's **Environment** in Render instead — members then see the
   maintenance page even without a database. Delete it when finished.
+- **Laws cited in versions, meetings in the calendar, the yearly anniversary**
+  (v1.94.0): run the updater on each database (adds `legal_acts`,
+  `legal_provisions`, `legal_act_versions`, `legal_version_sections`,
+  `tax_rates.provision_key` and `events.source / meeting_id /
+  last_occurrence_notified`). No new package, no build change. After it, a
+  Director approves the waiting versions under Office › Laws (Companies Act
+  Cap. 106 — unless Meetings › Rules already named it —, Income Tax Act
+  Cap. 338, Tax Procedures Code Act Cap. 343).
 - **Pledges accepted up to the equal share, round 2 from the reserves, "I have
   paid", fines pardoned on their own, earlier money put on pledges** (v1.93.0):
   run the updater on each database (adds `capital_goal_payment_claims`, the

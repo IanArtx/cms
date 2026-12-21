@@ -117,6 +117,13 @@ const ACTIONS = {
     PLEDGE_PAYMENT_CLAIM_CONFIRMED:  'PLEDGE_PAYMENT_CLAIM_CONFIRMED',  // v1.93.0
     PLEDGE_PAYMENT_CLAIM_DECLINED:   'PLEDGE_PAYMENT_CLAIM_DECLINED',   // v1.93.0
     CONTRIBUTION_ALLOCATED_TO_PLEDGES: 'CONTRIBUTION_ALLOCATED_TO_PLEDGES', // v1.93.0
+    LAW_VERSION_PREPARED:   'LAW_VERSION_PREPARED',   // v1.94.0 — a version of an Act started / changed
+    LAW_VERSION_SUBMITTED:  'LAW_VERSION_SUBMITTED',  // v1.94.0 — …sent to the Directors
+    LAW_VERSION_WITHDRAWN:  'LAW_VERSION_WITHDRAWN',  // v1.94.0
+    LAW_VERSION_ADOPTED:    'LAW_VERSION_ADOPTED',    // v1.94.0 — a Director approved it; the earlier one superseded
+    LAW_VERSION_REJECTED:   'LAW_VERSION_REJECTED',   // v1.94.0
+    DOCUMENT_REISSUED:      'DOCUMENT_REISSUED',      // v1.94.0 — re-issued under the Act now adopted
+    MEETING_EVENT_SYNCED:   'MEETING_EVENT_SYNCED',   // v1.94.0 — calendar entry of a meeting created / updated
     CONTRIBUTION_GOAL_SET:  'CONTRIBUTION_GOAL_SET',  // v1.90.0 — the goal a contribution belongs to
     URA_LINES_SET:          'URA_LINES_SET',          // v1.91.0 — lines of the URA return for categories / accounts
     USER_ACCESS_RESTORED:   'USER_ACCESS_RESTORED',   // v1.86.0

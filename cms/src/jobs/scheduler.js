@@ -1056,6 +1056,27 @@ const scheduleEmailDigest = () => {
 };
 
 // ============================================================
+// v1.94.0 — THE CALENDAR: every meeting has its entry, the anniversary
+// entry follows the incorporation date, and on the anniversary every
+// member is told (once). Daily at 08:10 (Kampala).
+// ============================================================
+const scheduleCalendarUpkeep = () => {
+    scheduleJob('CalendarUpkeep', '10 8 * * *', async () => {
+        try {
+            const calendar = require('../services/calendarService');
+            if (!(await calendar.ready())) return;
+            const made = await calendar.ensureMeetingEvents();
+            await calendar.ensureAnniversaryEvent();
+            const told = await calendar.notifyAnniversary();
+            logger.info(`Calendar upkeep — ${made} meeting entr${made === 1 ? 'y' : 'ies'} made, anniversary: ${told ? `${told} members told` : 'not today'}`);
+        } catch (err) {
+            logger.error('Calendar upkeep failed', { error: err.message });
+        }
+    }, { timezone: 'Africa/Kampala' });
+    logger.info('Calendar upkeep scheduled: 10 8 * * *');
+};
+
+// ============================================================
 // START ALL SCHEDULED JOBS
 // Called once when the server starts
 // ============================================================
@@ -1080,6 +1101,7 @@ const startAllJobs = () => {
     scheduleBouExchangeRates();
     scheduleAccessCleanup();
     scheduleEmailDigest(); // v1.88.0
+    scheduleCalendarUpkeep(); // v1.94.0
     logger.info('All scheduled jobs started successfully');
 };
 

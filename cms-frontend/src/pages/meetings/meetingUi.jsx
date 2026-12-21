@@ -588,8 +588,9 @@ export const GovernanceSettingsPanel = ({ canEdit }) => {
                 resolution_filing_days: Number(s.resolution_filing_days), agm_max_interval_months: Number(s.agm_max_interval_months),
                 proxy_votes_on_show_of_hands: !!s.proxy_votes_on_show_of_hands,
                 ...(s.proxy_deadline_hours !== undefined ? { proxy_deadline_hours: Number(s.proxy_deadline_hours) } : {}), // v1.87.0
-                act_name: s.act_name, company_type: s.company_type, articles_note: s.articles_note || null,
-                legal_references: s.legal_references,
+                company_type: s.company_type, articles_note: s.articles_note || null,
+                // v1.94.0 — the Act and its sections come from Office › Laws
+                ...(s.law ? {} : { act_name: s.act_name, legal_references: s.legal_references }),
             };
             const r = await meetingsAPI.updateSettings(payload);
             setS(r.data.data);
@@ -624,7 +625,7 @@ export const GovernanceSettingsPanel = ({ canEdit }) => {
             <div className="card">
                 <h3 className="section-title mb-1">Meeting rules</h3>
                 <p className="text-sm text-gray-500 mb-4">
-                    Defaults follow Table A of the Companies Act, 2012. If your company's Articles of Association say something
+                    Defaults follow Table A of the {s.act_name}. If your company's Articles of Association say something
                     different, change the numbers here — every meeting, check and document uses them.
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -649,15 +650,22 @@ export const GovernanceSettingsPanel = ({ canEdit }) => {
 
             <div className="card">
                 <h3 className="section-title mb-1">Legal references printed on the documents</h3>
-                <p className="text-sm text-gray-500 mb-4">
-                    The section numbers of the {s.act_name}. The revised edition of the Laws of Uganda (2023, Cap. 106) renumbers the
-                    sections — ask the company secretary or your lawyer to confirm the numbers for the edition you use. Leave a box empty to
-                    print no reference for that rule.
-                </p>
+                {s.law ? (
+                    <p className="text-sm text-gray-500 mb-4">
+                        New documents cite the <strong>{s.act_name}</strong> with these section numbers — the version adopted under{' '}
+                        <Link to="/laws" className="text-primary-700 underline">Office › Laws</Link>. A new version (an amendment, a revised
+                        edition) is prepared there and applies once a Director approves it. Documents already made keep the Act they were
+                        made under; re-issue one from its page in Documents if it must cite the new version.
+                    </p>
+                ) : (
+                    <p className="text-sm text-gray-500 mb-4">
+                        The section numbers of the {s.act_name}. Leave a box empty to print no reference for that rule.
+                    </p>
+                )}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
                     <div>
                         <label className="label">Name of the Act</label>
-                        <input className="input" value={s.act_name || ''} disabled={!canEdit} onChange={e => setS(x => ({ ...x, act_name: e.target.value }))} />
+                        <input className="input" value={s.act_name || ''} disabled={!canEdit || !!s.law} onChange={e => setS(x => ({ ...x, act_name: e.target.value }))} />
                     </div>
                     <div>
                         <label className="label">Type of company (heading of resolutions)</label>
@@ -665,10 +673,10 @@ export const GovernanceSettingsPanel = ({ canEdit }) => {
                     </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    {LEGAL_FIELDS.map(([k, label]) => (
+                    {LEGAL_FIELDS.filter(([k]) => !s.law || k in (s.legal_references || {})).map(([k, label]) => (
                         <div key={k}>
                             <label className="label">{label}</label>
-                            <input className="input" value={(s.legal_references || {})[k] || ''} disabled={!canEdit}
+                            <input className="input" value={(s.legal_references || {})[k] || ''} disabled={!canEdit || !!s.law}
                                 onChange={e => setS(x => ({ ...x, legal_references: { ...(x.legal_references || {}), [k]: e.target.value } }))} />
                         </div>
                     ))}

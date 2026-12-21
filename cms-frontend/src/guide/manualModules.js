@@ -837,19 +837,66 @@ export const MODULES = [
         id: 'events', navId: 'events', group: 'office', title: 'Events', path: '/events',
         where: 'Menu › Office › Events. Quick: + New › New event.',
         who: 'Everyone with event view; creators and approvers.',
-        summary: 'The company calendar: meetings, deadlines and anniversaries, with email invitations.',
+        summary: 'The company calendar: meetings, deadlines and anniversaries, with email invitations. Opens on the calendar; List is the other view.',
+        tabs: [
+            { name: 'Calendar', what: 'A month at a time: every date an event falls on (a repeating event on each of its dates). Company meetings in blue, the anniversary in violet, events waiting for approval in amber. Click an entry for its details; a company meeting opens its meeting.' },
+            { name: 'List', what: 'One row per event — a repeating event once, with its next date — with the approve, extend, complete and cancel buttons.' },
+        ],
         tasks: [
             { title: 'Create an event', steps: [
-                'Click New Event: title, type, category, date and time, end date, location, recurrence and description.',
+                'Click New Event: title, type, category, date and time, end date, location, how often it repeats and description.',
                 'Tick "This is an online event" to add a Google Meet link.',
                 'Tick "Notify by email once approved" and choose who: Everyone, By role, or Individual selection.',
                 'Save. An approver clicks Approve & Send Notifications — only then are the emails sent.',
             ] },
-            { title: 'Change or finish an event', steps: ['Extend Event moves it to a new date; Mark as Completed when it has happened; Cancel Event if it will not.'] },
+            { title: 'Schedule a company meeting from here', who: 'Whoever runs meetings (Secretary, Assistant Secretary, Directors, Admin)', steps: [
+                'Click New Event and choose the type Meeting.',
+                'Under "Is this a company meeting?" choose Annual General Meeting, Extraordinary General Meeting or Board meeting.',
+                'Fill in the title, date and time, place (and online link). Save — the meeting is made under Meetings & resolutions and this entry follows it.',
+                'Open the meeting, set its agenda and issue the notice: everyone on its register is emailed then.',
+                'An event of the type Meeting already in the list can be made one later with the building button (Make it a company meeting).',
+            ] },
+            { title: 'Change or finish an event', steps: ['Extend Event moves it to a new date; Mark as Completed when it has happened; Cancel Event if it will not.', 'The entry of a company meeting is changed, cancelled or closed on the meeting\'s page; the calendar follows.'] },
+        ],
+        rules: [
+            'Every company meeting is in the calendar as soon as it is made; its date, place and status follow the meeting. The email goes with the notice.',
+            'The company\'s anniversary is in the calendar every year, from the date of incorporation (Tax › Registration). Every member is told on the day.',
+            'A repeating event is listed once with its next date; the calendar shows every date.',
         ],
         tour: [
-            { button: 'New Event', text: 'Create an event; once approved, the chosen people are emailed.' },
-            { target: 'title', text: 'Open an event to approve it, extend it, mark it completed or cancel it.' },
+            { button: 'Calendar', text: 'The month view — click an entry for its details.' },
+            { button: 'List', text: 'One row per event, with the actions.' },
+            { button: 'New Event', text: 'Create an event — or a company meeting, when the type is Meeting.' },
+        ],
+    },
+    {
+        id: 'laws', navId: 'laws', group: 'office', title: 'Laws', path: '/laws',
+        where: 'Menu › Office › Laws.',
+        who: 'The Secretary, Assistant Secretary or Admin prepares a version; a Director approves it. Directors and officers can read it.',
+        summary: 'The Acts the system cites (Companies Act, Income Tax Act, Tax Procedures Code Act), each in versions with the section number of every provision the system cites.',
+        tasks: [
+            { title: 'Bring in a new version of an Act (amendment, revised edition)', who: 'Secretary, Assistant Secretary or Admin', steps: [
+                'On the Act, click Prepare a new version. It starts as a copy of the version in use.',
+                'Change how it is cited (e.g. "Companies Act, Cap. 106"), the heading printed on documents, the date it is in force from and its source.',
+                'Change the section numbers that differ — the version in use is shown beside each, changed ones are highlighted. Save.',
+                'Click Send to the Directors. They are notified.',
+            ] },
+            { title: 'Approve a version', who: 'A Director (not the one who prepared it)', steps: [
+                'Read the version waiting and compare its numbers with the one in use in the table.',
+                'Click Approve and adopt — new documents, the annual financial statements, share capital notes and tax rates cite it from then on; the earlier version is kept. Or Reject… with the reason.',
+            ] },
+            { title: 'Go back to an earlier version', steps: ['In the table, on the earlier version, click Start from this one, then send it to the Directors as above.'] },
+            { title: 'Re-issue a document under the Act now adopted', who: 'Secretary, Assistant Secretary, Directors, Admin', steps: [
+                'Documents › All Documents: a notice, minutes, register, proxy form or resolution made under an earlier version shows "Cites the …".',
+                'Click the scales button (Re-issue), give the reason (e.g. "URSB query: cite Cap. 106").',
+                'A new version of the document is made as a draft with the same content and the new Act and section numbers; the old one is kept as superseded. Approve it to collect the signatures again, then file it.',
+            ] },
+        ],
+        rules: [
+            'One version of each Act is in use at a time. Earlier versions are never changed or deleted.',
+            'Documents keep the Act they were made under until they are re-issued.',
+            'The annual financial statements cite the version in force at the year end.',
+            'An Admin can stop one person from approving versions (Members › Access limits › Approve a new version of an Act).',
         ],
     },
     {
@@ -860,11 +907,11 @@ export const MODULES = [
         tabs: [
             { name: 'Meetings', what: 'All meetings and their status.' },
             { name: 'Register of resolutions', what: 'Every resolution passed, with its signatures and URSB filing.' },
-            { name: 'Rules & company details', what: 'Notice periods, quorum and the company details used on notices.' },
+            { name: 'Rules & company details', what: 'Notice periods, quorum and the company details used on notices. The Act and its section numbers are shown from Office › Laws.' },
         ],
         tasks: [
             { title: 'Hold a meeting', steps: [
-                'Click Convene a meeting: type (AGM, EGM, board), date, time, venue or online link, chairperson, secretary and agenda.',
+                'Click Convene a meeting: type (AGM, EGM, board), date, time, venue or online link, chairperson, secretary and agenda. It is in the calendar (Events) at once, and its entry follows every change.',
                 'Open it and click Issue the notice. Enter the date the notice was actually given (it can be earlier than today) and choose whether to email it now — everyone on the register is notified with the date, place and agenda.',
                 'If the notice date was entered wrongly, click Correct the notice date (until the meeting is closed), give the right date and the reason; the days of notice are worked out again.',
                 'Members who cannot attend appoint a proxy on the meeting page (Proxies › Appoint a proxy) until 48 hours before the meeting; the Secretary can record a paper or late proxy form for a member.',

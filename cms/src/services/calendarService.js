@@ -45,6 +45,10 @@ const ready = async (db = { query }) => {
     return readySeen;
 };
 
+// v1.101.0 — the company's own types of meeting
+let typesSeen = false;
+const typesReady = async (db) => { if (!typesSeen) typesSeen = !!(await db.query(`SELECT to_regclass('public.meeting_types') IS NOT NULL AS ok`)).rows[0].ok; return typesSeen; };
+
 const MEETING_LABEL = { AGM: 'Annual General Meeting', EGM: 'Extraordinary General Meeting', BOARD: 'Board meeting' };
 const dateStr = (d) => {
     if (!d) return null;
@@ -93,13 +97,15 @@ const systemUserId = async (db) => {
 // ------------------------------------------------------------
 const meetingDescription = (m) => {
     const lines = [];
-    lines.push(`${MEETING_LABEL[m.meeting_type] || 'Meeting'} — meeting reference ${m.reference_code || ''}.`.replace(' .', '.'));
-    if (m.status === 'DRAFT') lines.push('The notice has not been issued yet; everyone on the register is emailed when it is.');
+    const own = m.meeting_type === 'INTERNAL'; // v1.101.0
+    lines.push(`${own ? m.type_name : MEETING_LABEL[m.meeting_type] || 'Meeting'} — meeting reference ${m.reference_code || ''}.`.replace(' .', '.'));
+    if (own) { if (m.invited_at) lines.push(`Invitation sent on ${prettyDate(m.invited_at)}.`); }
+    else if (m.status === 'DRAFT') lines.push('The notice has not been issued yet; everyone on the register is emailed when it is.');
     else if (m.notice_issued_at) lines.push(`Notice issued on ${prettyDate(m.notice_issued_at)}.`);
     if (m.status === 'CANCELLED' && m.cancelled_reason) lines.push(`Cancelled: ${m.cancelled_reason}`);
     const agenda = Array.isArray(m.agenda) ? m.agenda : [];
-    if (agenda.length) lines.push(`Agenda: ${agenda.map((a, i) => `${i + 1}. ${a.title}`).join('; ')}.`);
-    lines.push('Open the meeting under Meetings & resolutions for the notice, the register and proxies.');
+    if (agenda.length && !own) lines.push(`Agenda: ${agenda.map((a, i) => `${i + 1}. ${a.title}`).join('; ')}.`);
+    lines.push(own ? 'Open the meeting for its papers, its minutes and what was decided.' : 'Open the meeting under Meetings and resolutions for the notice, the register and proxies.');
     return lines.join('\n');
 };
 
@@ -110,7 +116,7 @@ const EVENT_STATUS_OF_MEETING = {
 const syncMeetingEvent = async (client, meetingId, userId = null) => {
     if (!(await ready(client))) return null;
     const mr = await client.query(`
-        SELECT m.*, rr.reference_code,
+        SELECT m.*, rr.reference_code, ${await typesReady(client) ? '(SELECT t.name FROM meeting_types t WHERE t.id = m.meeting_type_id)' : 'NULL'} AS type_name,
                ((m.meeting_date + m.start_time) AT TIME ZONE '${TZ}') AS starts_at,
                CASE WHEN m.end_time IS NOT NULL THEN ((m.meeting_date + m.end_time) AT TIME ZONE '${TZ}') END AS ends_at
         FROM   company_meetings m JOIN references_registry rr ON rr.id = m.reference_id

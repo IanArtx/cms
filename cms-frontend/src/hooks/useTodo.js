@@ -22,6 +22,7 @@ import {
 
 export const TODO_CHANGED = 'cms:todo-changed';
 const money = (code, n) => `${code || ''} ${Number(n || 0).toLocaleString('en-GB', { maximumFractionDigits: 2 })}`.trim();
+const dayOf = (d) => new Date(`${String(d).slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }); // v1.101.0
 const days = (d) => (d ? Math.ceil((new Date(`${String(d).slice(0, 10)}T23:59:59`) - new Date()) / 86400000) : null);
 
 export default function useTodo({ enabled = true } = {}) {
@@ -53,6 +54,21 @@ export default function useTodo({ enabled = true } = {}) {
                 key: `file-${r.id}`, group: 'role', tint: r.overdue ? 'red' : 'warn',
                 title: `File resolution ${r.resolution_number} with URSB`, sub: `${r.title}${r.filing_due_date ? ` · due ${String(r.filing_due_date).slice(0, 10)}` : ''}`,
                 action: 'Open', to: '/meetings', date: r.filing_due_date,
+            })),
+            // v1.101.0 — the company's own meetings
+            ...((d && d.my_points) || []).map((a) => {
+                const left = days(a.due_date);
+                return {
+                    key: `point-${a.id}`, group: a.late || (left !== null && left <= 3) ? 'today' : 'week', tint: a.late ? 'red' : left !== null && left <= 3 ? 'warn' : 'blue',
+                    title: a.action, sub: `${a.late ? `It was due on ${dayOf(a.due_date)}` : a.due_date ? `Due on ${dayOf(a.due_date)}` : 'No day set'} · ${a.meeting_title}`,
+                    action: a.late || left === null || left <= 3 ? 'Mark as done' : 'Open', to: `/meetings/${a.meeting_id}?tab=points`, date: a.due_date || '9998',
+                };
+            }),
+            ...((d && d.answer_meetings) || []).map((m) => ({
+                key: `coming-${m.id}`, group: 'week', tint: 'teal', title: `Are you coming? ${m.title}`, sub: `${dayOf(m.meeting_date)}, ${String(m.start_time).slice(0, 5)}`, action: 'Answer', to: `/meetings/${m.id}`, date: m.meeting_date,
+            })),
+            ...((d && d.minutes_to_write) || []).map((m) => ({
+                key: `minutes-${m.id}`, group: 'week', tint: 'warn', title: `Write the minutes: ${m.title}`, sub: `Held on ${dayOf(m.meeting_date)}`, action: 'Write', to: `/meetings/${m.id}/minutes`, date: m.meeting_date,
             })),
         ]);
         add(requisitionsAPI.getMine(), (rows) => (rows || []).filter((q) => q.status === 'RELEASED').map((q) => ({

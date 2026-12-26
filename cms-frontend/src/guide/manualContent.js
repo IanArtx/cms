@@ -17,13 +17,15 @@ import { MODULES, MODULE_GROUPS } from './manualModules';
 
 export { GENERAL_CHAPTERS, ROLES, PERMISSION_NOTE, MODULES, MODULE_GROUPS };
 
-export const MANUAL_EDITION = '1.100.1';
+export const MANUAL_EDITION = '1.101.0';
 
 // ------------------------------------------------------------
 // "I want to …" — the quick map (Part 4). `page` is a module id.
 // ------------------------------------------------------------
 const WANTS = [
     { want: 'See what one share is worth and how the company is doing', where: 'Menu › Statistics', page: 'statistics' },
+    { want: 'Plan a regular meeting, or record one that was held', where: 'Office › Meetings and resolutions › New meeting', page: 'meetings' },
+    { want: 'Say whether I am coming to a meeting, or finish an action point', where: 'To do', page: 'meetings' },
     { want: 'See my own payments in figures', where: 'Menu › Statistics › My figures', page: 'statistics' },
     { want: 'See where the company\'s cash went', where: 'Menu › Statistics › Money and FX', page: 'statistics' },
     { want: 'See what must be filed next, or mark it as done', where: 'Menu › Statistics › Legal deadlines', page: 'statistics' },
@@ -55,8 +57,8 @@ const WANTS = [
     { want: 'See the monthly report', where: 'Compliance › Reports & ledger › General Report / My Report', page: 'reports' },
     { want: 'See the balance sheet or trial balance', where: 'Compliance › Reports & ledger › Financial Statements', page: 'reports' },
     { want: 'Create an event and email people', where: 'Office › Events › New Event', page: 'events' },
-    { want: 'Call a meeting and take minutes', where: 'Office › Meetings & resolutions › Convene a meeting', page: 'meetings' },
-    { want: 'Sign a written resolution', where: 'Dashboard › Read and sign, or Office › Meetings & resolutions', page: 'meetings' },
+    { want: 'Call a meeting and take minutes', where: 'Office › Meetings and resolutions › New meeting', page: 'meetings' },
+    { want: 'Sign a written resolution', where: 'Dashboard › Read and sign, or Office › Meetings and resolutions', page: 'meetings' },
     { want: 'See every movement of my savings', where: "Members' funds › Savings › Ledger", page: 'savings' },
     { want: 'See every movement of my side fund', where: "Members' funds › Side fund › Ledger", page: 'side-fund' },
     { want: 'Correct or cancel a capital goal', where: "Members' funds › Capital goals › open the goal › Correct or change / Cancel Goal", page: 'capital-goals' },

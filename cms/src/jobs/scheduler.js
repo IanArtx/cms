@@ -1081,6 +1081,9 @@ const scheduleCalendarUpkeep = () => {
             if (!(await calendar.ready())) return;
             const made = await calendar.ensureMeetingEvents();
             await calendar.ensureAnniversaryEvent();
+            // v1.101.0 — regular meetings made ahead, invitations, action points
+            const own = await require('../controllers/internalMeetingsController').upkeep().catch(e => ({ error: e.message }));
+            logger.info(`Company's own meetings — ${JSON.stringify(own)}`);
             const told = await calendar.notifyAnniversary();
             // v1.95.0 — consents to electronic signatures: reminders, expiry, first request
             const es = await require('../services/esignConsentService').runReminders().catch(e => ({ error: e.message }));

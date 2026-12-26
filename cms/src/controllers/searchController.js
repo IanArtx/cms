@@ -95,6 +95,10 @@ const globalSearch = asyncHandler(async (req, res) => {
 
     // Documents — by title, reference code, or public ID
     if (has('DOCUMENT_VIEW')) {
+        // v1.101.0 — documents of a meeting only for people who may read it
+        const own = require('../services/internalMeetingService');
+        const docParams = [like];
+        const meetingRule = (await own.ready()) ? own.documentVisibleSql(req.user, docParams) : 'TRUE';
         const docResult = await query(`
             SELECT d.id, d.title, d.document_type
             FROM   documents d
@@ -102,9 +106,10 @@ const globalSearch = asyncHandler(async (req, res) => {
             WHERE  (d.title ILIKE $1 OR r.reference_code ILIKE $1 OR r.public_id ILIKE $1)
             AND    d.status != 'SUPERSEDED'
             AND    d.owner_user_id IS NULL   -- v1.67.0: personal documents (share receipts) never appear in search
+            AND    ${meetingRule}
             ORDER  BY d.created_at DESC
             LIMIT  5
-        `, [like]);
+        `, docParams);
         results.documents = docResult.rows.map(d => ({
             type:     'document',
             id:       d.id,

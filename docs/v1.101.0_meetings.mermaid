@@ -1,0 +1,18 @@
+%% v1.101.0 — meetings, events and documents together
+flowchart TD
+    T["Type of meeting<br/>who, agenda, notice, who may read"] --> N[New meeting]
+    N -- once --> M[The meeting]
+    N -- regular --> S["Period<br/>next ones made half a year ahead"] --> M
+    N -- "AGM, EGM, board" --> U["Form for URSB<br/>notice, quorum, votes, resolutions"]
+    M <--> E[Event in the calendar]
+    M --> I["Invitation on the notice day<br/>coming or not coming"]
+    G[Document generator] <-->|same agenda, same minutes| M
+    P[Papers] --> M
+    M --> W["Minutes<br/>attendance is final"]
+    W --> A["Action points<br/>To do, reminder 3 days before"]
+    A -. still open .-> X[Next agenda]
+    W --> Q["Chairperson and secretary sign"]
+    Q -- one still missing --> B[Take back and correct] --> W
+    Q -- both --> F[Signed: never changes]
+    L["Last meeting: worked out from the days,<br/>same type and same project"] --> M
+    R[A meeting recorded in between] --> L

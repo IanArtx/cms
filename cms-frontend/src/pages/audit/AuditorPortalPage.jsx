@@ -25,6 +25,7 @@ import {
     PaperAirplaneIcon, ClockIcon, CheckCircleIcon, XCircleIcon,
 } from '@heroicons/react/24/outline';
 import { viewFile } from '../../utils/documentViewer'; // v1.81.0
+import { renderGovernanceDocument } from '../../utils/governanceTemplates'; // v1.101.0
 
 // Same renderers DocumentsPage.jsx uses for SYSTEM_GENERATED documents
 // — keep in sync with that file's GENERATED_RENDERERS if a new
@@ -269,7 +270,7 @@ const AuditorPortalPage = () => {
                 const text = await blob.text();
                 const envelope = JSON.parse(text);
                 const payload = envelope.data || envelope;
-                const renderer = GENERATED_RENDERERS[payload.document_type];
+                const renderer = payload.template_data?.doc_kind ? renderGovernanceDocument : GENERATED_RENDERERS[payload.document_type]; // v1.101.0 — meeting papers in their own form
                 if (!renderer) {
                     throw new Error('This document type can\'t be reconstructed for preview.');
                 }

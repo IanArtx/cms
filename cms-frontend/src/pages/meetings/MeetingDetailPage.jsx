@@ -27,6 +27,8 @@ import {
     MeetingStatus, ResultBadge, FilingBadge, Modal, MeetingFormModal, ResolutionFormModal, StatutoryDocButtons,
     PersonSelect, useDirectory, MEETING_TYPE_LABEL, KIND_LABEL, ATTENDANCE_LABEL, hhmm,
 } from './meetingUi';
+import OwnMeetingPage, { MoveModal, PapersCard, PreviousCard } from './own/OwnMeetingPage'; // v1.101.0
+import { longDay, openMeetingDocument } from './own/kit';
 import { CheckCircleIcon, ExclamationTriangleIcon, ArrowPathIcon } from '@heroicons/react/24/outline';
 
 const nowHHMM = () => {
@@ -55,7 +57,7 @@ const Kv = ({ label, children }) => (
 // ------------------------------------------------------------
 // Details & notice
 // ------------------------------------------------------------
-const OverviewTab = ({ v }) => {
+const OverviewTab = ({ v, onError }) => {
     const m = v.meeting;
     const n = v.notice;
     const t = v.tally;
@@ -85,6 +87,9 @@ const OverviewTab = ({ v }) => {
                 </ol>
             </div>
             <div className="space-y-6">
+                {/* v1.101.0 — found from the days, also when one is recorded in between */}
+                <PreviousCard previous={v.previous} meetingType={m.meeting_type} onError={onError} />
+                {v.series && <div className="card"><h3 className="section-title mb-1">Regular meeting</h3><p className="text-sm text-gray-600">{v.series.text[0].toUpperCase() + v.series.text.slice(1)}.</p></div>}
                 <div className="card">
                     <h3 className="section-title mb-3">Notice</h3>
                     <div className="space-y-2 text-sm">
@@ -479,7 +484,12 @@ const MinutesTab = ({ v, canManage, reload, setError, setNotice }) => {
                 </p>
                 <div><label className="label">Opening</label>{area(mins.opening, setField('opening'), 'e.g. The Chairperson welcomed members and called the meeting to order at 10.05 a.m.')}</div>
                 {board && <div><label className="label">Declarations of interest</label>{area(mins.declarations, setField('declarations'), 'e.g. None declared.')}</div>}
-                <div><label className="label">Minutes of the previous meeting</label>{area(mins.previous_minutes, setField('previous_minutes'), 'e.g. The minutes of the meeting held on … were read and confirmed as a true record.')}</div>
+                <div><label className="label">Minutes of the previous meeting</label>{area(mins.previous_minutes, setField('previous_minutes'), 'e.g. The minutes of the meeting held on … were read and confirmed as a true record.')}
+                    {editable && v.previous && !(mins.previous_minutes || '').trim() && (
+                        <button type="button" className="text-sm font-medium text-primary-700 mt-1.5" onClick={() => setMins(x => ({ ...x, previous_minutes: `The minutes of the meeting held on ${longDay(v.previous.meeting_date)} were read and confirmed as a correct record.` }))}>
+                            Fill in: the last one was on {longDay(v.previous.meeting_date)}
+                        </button>
+                    )}</div>
             </div>
             {(mins.items || []).map((it, i) => (
                 <div key={it.no} className="card space-y-3">
@@ -510,7 +520,7 @@ const MinutesTab = ({ v, canManage, reload, setError, setNotice }) => {
 // ------------------------------------------------------------
 // Documents
 // ------------------------------------------------------------
-const DocumentsTab = ({ v, canManage }) => {
+const DocumentsTab = ({ v, canManage, onChanged, onError }) => {
     const m = v.meeting;
     const general = m.meeting_type !== 'BOARD';
     const held = ['IN_PROGRESS', 'CLOSED'].includes(m.status);
@@ -564,6 +574,8 @@ const DocumentsTab = ({ v, canManage }) => {
                     ))}
                 </div>
             )}
+            {/* v1.101.0 — papers for this meeting */}
+            <PapersCard meetingId={m.id} title="Papers for this meeting" documents={v.documents.filter(d => d.source === 'UPLOADED' && d.related_record_type === 'company_meetings')} canAdd={canManage && m.status !== 'CANCELLED'} onChanged={onChanged} onError={onError} />
             <div className="card">
                 <h3 className="section-title mb-3">Saved documents</h3>
                 {v.documents.length ? (
@@ -574,7 +586,8 @@ const DocumentsTab = ({ v, canManage }) => {
                                     <p className="text-sm text-gray-900">{d.title}</p>
                                     <p className="text-xs text-gray-400 font-mono">{d.reference_code} · {formatDate(d.created_at)}</p>
                                 </div>
-                                <span className={`badge ${d.status === 'FINAL' ? 'badge-green' : 'badge-blue'}`}>{d.status}</span>
+                                <span className="flex items-center gap-3"><span className={`badge ${d.status === 'FINAL' ? 'badge-green' : 'badge-blue'}`}>{d.status}</span>
+                                    {d.related_record_type === 'company_meetings' && <button type="button" className="text-sm font-medium text-primary-700" onClick={() => openMeetingDocument(m.id, d).catch(e => onError(e.message))}>Open</button>}</span>
                             </li>
                         ))}
                     </ul>
@@ -609,10 +622,10 @@ const MeetingDetailPage = () => {
         // v1.81.0 — only a numbered meeting can be opened here; anything
         // else (an old link such as /meetings/resolutions) used to load
         // another list and crash the page.
-        if (!/^\d+$/.test(String(id))) { setError('This meeting does not exist — open it from Meetings & resolutions.'); return; }
+        if (!/^\d+$/.test(String(id))) { setError('This meeting does not exist — open it from Meetings and resolutions.'); return; }
         try {
             const r = await meetingsAPI.getById(id);
-            if (!r.data?.data?.meeting) throw new Error('This meeting could not be loaded — open it from Meetings & resolutions.');
+            if (!r.data?.data?.meeting) throw new Error('This meeting could not be loaded — open it from Meetings and resolutions.');
             setV(r.data.data);
         } catch (err) {
             setError(getErrorMessage(err));
@@ -628,6 +641,7 @@ const MeetingDetailPage = () => {
             </div>
         );
     }
+    if (v.kind === 'INTERNAL') return <OwnMeetingPage key={v.meeting.id} view={v} setView={setV} reload={reload} />; // v1.101.0
     const m = v.meeting;
     const canManage = v.can_manage;
     const mine = (v.my_attendance || []).find(a => a.capacity !== 'IN_ATTENDANCE') || (v.my_attendance || [])[0];
@@ -666,7 +680,9 @@ const MeetingDetailPage = () => {
             {['NOTICE_ISSUED', 'IN_PROGRESS'].includes(m.status) && <button type="button" className="btn-secondary" onClick={() => { setForm({ notice_date: m.notice_issued_at ? String(m.notice_issued_at).slice(0, 10) : '', reason: '', short_notice_consent: !!m.short_notice_consent, short_notice_note: m.short_notice_note || '' }); setModal('noticeDate'); }}>Correct the notice date</button>}
             {m.status === 'NOTICE_ISSUED' && <button type="button" className="btn-primary" onClick={() => setModal('open')}>{past ? 'Record the opening' : 'Open the meeting'}</button>}
             {m.status === 'IN_PROGRESS' && <button type="button" className="btn-primary" onClick={() => { setForm({ closing_time: past ? (m.end_time ? String(m.end_time).slice(0, 5) : '') : nowHHMM() }); setModal('close'); }}>{past ? 'Record the closing' : 'Close the meeting'}</button>}
-            {['DRAFT', 'NOTICE_ISSUED'].includes(m.status) && <button type="button" className="btn-secondary" onClick={() => { setForm({ reason: '' }); setModal('cancel'); }}>Cancel</button>}
+            {m.status === 'DRAFT' && v.series && m.meeting_date >= todayStr()
+                ? <button type="button" className="btn-secondary" onClick={() => setModal('move')}>Move or cancel</button> /* v1.101.0 — a regular board meeting */
+                : ['DRAFT', 'NOTICE_ISSUED'].includes(m.status) && <button type="button" className="btn-secondary" onClick={() => { setForm({ reason: '' }); setModal('cancel'); }}>Cancel</button>}
         </>
     ) : null;
 
@@ -732,16 +748,18 @@ const MeetingDetailPage = () => {
                     <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`tab ${tab === k ? 'tab-active' : ''}`}>{l}</button>
                 ))}
             </div>
-            {tab === 'overview' && <OverviewTab v={v} />}
+            {tab === 'overview' && <OverviewTab v={v} onError={setError} />}
             {tab === 'overview' && <AmendmentHistory items={v.amendments || []} />}
             {tab === 'attendance' && <AttendanceTab v={v} canManage={canManage} reload={reload} setError={setError} corr={corr} />}
             {tab === 'resolutions' && <ResolutionsTab v={v} canManage={canManage} reload={reload} setError={setError} setNotice={setNotice} corr={corr} />}
             {tab === 'minutes' && <MinutesTab v={v} canManage={canManage} reload={reload} setError={setError} setNotice={setNotice} />}
             {tab === 'documents' && canManage && m.status !== 'CANCELLED' && <SignatoriesCard v={v} reload={reload} setNotice={setNotice} setError={setError} />}
-            {tab === 'documents' && <DocumentsTab v={v} canManage={canManage} />}
+            {tab === 'documents' && <DocumentsTab v={v} canManage={canManage} onChanged={async (msg) => { setNotice(msg); await reload(); }} onError={setError} />}
 
             <MeetingFormModal isOpen={editing} meeting={m} settings={v.settings} onClose={() => setEditing(false)}
                 onSaved={async (_, msg) => { setNotice(msg); await reload(); }} />
+
+            {modal === 'move' && <MoveModal open onClose={() => setModal(null)} meeting={m} series={v.series} onDone={async (msg) => { setNotice(msg); await reload(); }} />}
 
             <Modal isOpen={modal === 'notice'} onClose={() => setModal(null)} title={past ? 'Record the notice' : 'Issue the notice'}
                 subtitle={past

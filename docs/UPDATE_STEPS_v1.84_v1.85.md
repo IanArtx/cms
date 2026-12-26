@@ -1,4 +1,4 @@
-# Updating to v1.84.0 + v1.85.0 + v1.85.1 + v1.85.2 + v1.86.0 + v1.86.1 + v1.86.2 + v1.87.0 + v1.87.1 + v1.88.0 + v1.89.0 + v1.90.0 + v1.90.1 + v1.91.0 + v1.92.0 + v1.93.0 + v1.94.0 + v1.94.1 + v1.95.0 + v1.96.0 + v1.97.0 + v1.98.0 + v1.98.1 + v1.98.2 + v1.98.3 + v1.99.0 + v1.100.0 + v1.100.1 — step by step
+# Updating to v1.84.0 + v1.85.0 + v1.85.1 + v1.85.2 + v1.86.0 + v1.86.1 + v1.86.2 + v1.87.0 + v1.87.1 + v1.88.0 + v1.89.0 + v1.90.0 + v1.90.1 + v1.91.0 + v1.92.0 + v1.93.0 + v1.94.0 + v1.94.1 + v1.95.0 + v1.96.0 + v1.97.0 + v1.98.0 + v1.98.1 + v1.98.2 + v1.98.3 + v1.99.0 + v1.100.0 + v1.100.1 + v1.101.0 — step by step
 
 This covers **your computer (local)** first, then **both online companies**. Do the local part first: if something goes wrong there, nothing online is affected.
 
@@ -112,6 +112,12 @@ The versions:
   - **The manual with pictures:** About & manual › Download manual › With pictures.
 - **v1.100.1** (no database change)
   - **One look on the computer:** Home, To do, My standing, Alerts, Menu, Capital goals, Statistics and Budget have the blue band and white cards of all the other pages. Phones stay as they are.
+- **v1.101.0** (database change)
+  - **More kinds of meeting:** members' meetings, management meetings, finance reviews, project meetings, and your own. The AGM, EGM and board meeting keep the form for URSB.
+  - **Regular meetings** with any period; one can be moved or cancelled alone or with all that follow.
+  - **One agenda and one set of minutes per meeting**, the same on the meeting, in the document generator, in Events and in Documents. They can be written on the day or long after.
+  - **Action points** in To do, with a reminder 3 days before.
+  - After the update: open Meetings and resolutions. If a line says that earlier agendas or minutes are not tied to a meeting yet, click it and decide for each.
 
 > Safety rules
 > - Paste the Render database URL only into your own terminal. Never paste it into a chat or a document.
@@ -133,14 +139,14 @@ In File Explorer, open `company management system\cms`, click the address bar, t
 node update_live_database.js
 ```
 - With no `--url`, it uses the database in `cms\.env` (your local one).
-- It prints the **database name** it reached, then a list of versions. Expect **1.84.0**, **1.85.0**, **1.86.0**, **1.87.0**, **1.88.0**, **1.89.0**, **1.90.0**, **1.91.0**, **1.93.0**, **1.94.0**, **1.95.0**, **1.97.0**, **1.98.0**, **1.98.1**, **1.98.2**, **1.99.0** and **1.100.0** to show as *missing* (only the ones you have not done yet).
+- It prints the **database name** it reached, then a list of versions. Expect **1.84.0**, **1.85.0**, **1.86.0**, **1.87.0**, **1.88.0**, **1.89.0**, **1.90.0**, **1.91.0**, **1.93.0**, **1.94.0**, **1.95.0**, **1.97.0**, **1.98.0**, **1.98.1**, **1.98.2**, **1.99.0**, **1.100.0** and **1.101.0** to show as *missing* (only the ones you have not done yet).
 - Write down the database name.
 
 ### A4. Apply the missing updates
 ```
 node update_live_database.js --apply --confirm=<the database name from A3>
 ```
-It should end with **"Database is now at 1.100.0."** Running it again only says "up to date".
+It should end with **"Database is now at 1.101.0."** Running it again only says "up to date".
 
 #### A4a. If it stops with "must be owner of table …" (local only)
 **Why:** some tables or functions in your local database were created by the PostgreSQL administrator account (`postgres`), for example when a file was run in pgAdmin. The system connects as the user in `cms\.env` (`DB_USER`), and PostgreSQL only lets a table's owner change it. Nothing was saved by the failed step.
@@ -161,7 +167,7 @@ It should end with **"Database is now at 1.100.0."** Running it again only says 
    ```
    node update_live_database.js --apply --confirm=<the database name from A3>
    ```
-   It carries on from where it stopped, and must end with "Database is now at 1.100.0."
+   It carries on from where it stopped, and must end with "Database is now at 1.101.0."
 
 If your administrator account is not called `postgres`, add `--admin=<its name>` to both commands. The online (Render) databases do not need this step.
 
@@ -399,6 +405,14 @@ Start the backend and frontend the way you normally do (for example `npm run dev
 
 33. **v1.100.1 check** (on the computer): open **Home**, **To do**, **Capital goals** and **Statistics**. Each has the blue band at the top and white cards, like Accounts and Transactions. On the phone nothing has changed.
 
+34. **v1.101.0 checks:**
+    - **Meetings and resolutions › New meeting › Management meeting:** choose a day, *Every month*. The next four days are shown; after saving, each one is in **Events**.
+    - Open one, change its agenda, then open **Documents › Generate Document › Meeting Agenda** and choose the same meeting: the agenda is the same.
+    - Record a meeting with a day in the past and **Write the minutes**: who was there, one decision, one action point for yourself. **Send for signing**; both people sign. The action point is in **To do**, and the minutes can no longer be changed.
+    - Record another one of the same kind with a day in between two others: both sides show the right last meeting.
+    - As the Treasurer: only *Finance review* can be called. As an ordinary member who is not invited: the finance review is not in the list.
+    - Open an AGM or board meeting: everything is as before, with *From the last meeting* and *Papers for this meeting* added.
+
 If all of that works, go online.
 
 ---
@@ -421,7 +435,7 @@ Use that URL in place of `"…"` below. Keep the quotes.
 node update_live_database.js --url "…"
 node update_live_database.js --url "…" --apply --confirm=<database name it printed>
 ```
-It must end with "Database is now at 1.100.0."
+It must end with "Database is now at 1.101.0."
 
 ### B4. Fixed rate (only if that company still shows the yellow banner)
 ```
@@ -472,18 +486,18 @@ Use the **other** database's URL.
 With **GitHub Desktop**:
 1. Open the repository.
 2. Check the list of changed files.
-3. Write the summary `v1.95.0 + v1.96.0 + v1.97.0 + v1.98.0 + v1.98.1 + v1.98.2 + v1.98.3 + v1.99.0 + v1.100.0 + v1.100.1 — e-signature consent; phone-first redesign; round-2 reserves, holding status; corrections (goals, side fund, ledgers, documents); late fines can be switched off; documentation of projects, goals and investments, signed by a Director; statistics, yearly budget, figures to look at, legal deadlines, system use and health; manual with pictures; one look on the computer`.
+3. Write the summary `v1.101.0 — meetings, events and documents together: own types of meeting, regular meetings, one agenda and one set of minutes, action points, papers`.
 4. Click **Commit to main**, then **Push origin**.
 
 Or in a terminal at the project folder:
 ```
 git add -A
-git commit -m "v1.95.0 + v1.96.0 + v1.97.0 + v1.98.0 + v1.98.1 + v1.98.2 + v1.98.3 + v1.99.0 + v1.100.0 + v1.100.1 — e-signature consent; phone-first redesign; round-2 reserves, holding status; corrections (goals, side fund, ledgers, documents); late fines can be switched off; documentation of projects, goals and investments, signed by a Director; statistics, yearly budget, figures to look at, legal deadlines, system use and health; manual with pictures; one look on the computer"
+git commit -m "v1.101.0 — meetings, events and documents together: own types of meeting, regular meetings, one agenda and one set of minutes, action points, papers"
 git push
 ```
 
 ### C2. Wait for Render
-Every service (both backends and both frontends) redeploys by itself. Wait until each one shows **Live** in the Render dashboard. The version shown at the bottom of the menu becomes **1.100.1**.
+Every service (both backends and both frontends) redeploys by itself. Wait until each one shows **Live** in the Render dashboard. The version shown at the bottom of the menu becomes **1.101.0**.
 
 ### C3. Check each backend's Build Command (v1.91.0)
 In the Render dashboard, open each **backend** (company 1 and company 2) › **Settings › Build Command**. It must read:
@@ -558,7 +572,12 @@ If it still says only `npm install`, paste the line above, **Save**, then **Manu
     2. If it lists days that passed and were in fact done, record them on their own page (tax payment, return of allotment, resolution filed).
     3. As Admin, look at the newest backup on Render and note it under **Statistics › System health**. Plan a first test of restoring one.
     4. Tell the members where the manual with pictures is. Tell them too that System use counts totals only and never who looked at what.
-24. **Settings › Maintenance:** turn it off.
+24. **v1.101.0:**
+    1. **Meetings and resolutions › Types of meeting:** look at the four ready types and change what differs (people, agenda, notice, who may read).
+    2. If a line says that earlier agendas or minutes are not tied to a meeting yet, click it and decide for each.
+    3. Plan the regular meetings. Everyone invited is told on the notice day.
+    4. Tell the members: say *Coming* or *Not coming* in the system; action points are in To do.
+25. **Settings › Maintenance:** turn it off.
 
 ## Part E — Afterwards, with URSB
 1. For every allotment marked **"Rate correction"**, file the return of allotment with URSB.

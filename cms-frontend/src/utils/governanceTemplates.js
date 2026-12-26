@@ -722,6 +722,69 @@ export const esignConsentTemplate = (data) => {
 };
 
 // ============================================================
+// 8. THE COMPANY'S OWN MEETINGS (v1.101.0): agenda and minutes
+// Members' meetings, management meetings, finance reviews, project
+// meetings … No Act in the heading: these papers are not for URSB.
+// ============================================================
+const ownHeading = (data, title) => {
+    const c = companyOf(data); const m = data.meeting || {};
+    return `<div class="stat-head">
+        <div class="co">${esc(c.company_name)}</div>
+        <div class="doc">${esc(title)}</div>
+        <div style="font-size:15px;font-weight:700;margin-top:8px;">${esc(m.title)}${m.belongs_name ? `: ${esc(m.belongs_name)}` : ''}</div>
+    </div>`;
+};
+const ownDetails = (data) => {
+    const m = data.meeting || {};
+    const prev = data.previous;
+    return `<div class="kv">
+        <div>Date and time</div><div>${longDate(m.meeting_date)}, ${esc(String(m.start_time || '').slice(0, 5))}${m.end_time ? ` to ${esc(String(m.end_time).slice(0, 5))}` : ''}</div>
+        <div>Place</div><div>${m.mode === 'VIRTUAL' ? 'Online' : m.venue ? `${esc(m.venue)}${m.mode === 'HYBRID' ? ' and online' : ''}` : 'To be told'}</div>
+        <div>Leads the meeting</div><div>${esc(m.chairperson_name || 'To be chosen')}</div>
+        <div>Writes the minutes</div><div>${esc(m.secretary_name || 'To be chosen')}</div>
+        <div>Last meeting</div><div>${prev ? longDate(prev.meeting_date) : 'None recorded before this one'}</div>
+    </div>`;
+};
+export const ownAgendaTemplate = (data) => {
+    const m = data.meeting || {};
+    const invited = (data.attendance || []).map(a => esc(a.name)).join(', ');
+    const carried = data.carried || [];
+    const body = `${ownHeading(data, 'AGENDA')}${ownDetails(data)}
+        ${invited ? `<p><strong>Invited:</strong> ${invited}.</p>` : ''}
+        <h3>Points</h3>
+        ${(m.agenda || []).length ? `<ol class="items">${m.agenda.map(a => `<li><strong>${esc(a.title)}</strong>${a.description ? `<br><span>${multiline(a.description)}</span>` : ''}</li>`).join('')}</ol>` : '<p class="muted">No points yet.</p>'}
+        ${carried.length ? `<h3>Action points still open</h3><table><thead><tr><th>Action point</th><th style="width:150px;">Who</th><th style="width:110px;">By</th><th style="width:110px;">From the meeting of</th></tr></thead>
+            <tbody>${carried.map(a => `<tr><td>${esc(a.action)}</td><td>${esc(a.person_name)}</td><td>${a.due_date ? plainDate(a.due_date) : 'no day set'}</td><td>${plainDate(a.meeting_date)}</td></tr>`).join('')}</tbody></table>` : ''}
+        ${m.agenda_note ? `<h3>Notes</h3><p>${multiline(m.agenda_note)}</p>` : ''}
+        ${m.virtual_link ? `<p>Online: <span class="code">${esc(m.virtual_link)}</span></p>` : ''}`;
+    return shell({ title: `Agenda, ${m.title}`, docLabel: 'Agenda', reference: m.reference_code, date: data.generated_date, body });
+};
+export const ownMinutesTemplate = (data) => {
+    const m = data.meeting || {};
+    const mins = m.minutes || {};
+    const att = data.attendance || [];
+    const names = (st) => att.filter(a => st.includes(a.status)).map(a => `${esc(a.name)}${a.status === 'PRESENT_VIRTUAL' ? ' (online)' : ''}${a.capacity === 'IN_ATTENDANCE' ? ` (${esc(a.designation || 'guest')})` : ''}`).join(', ');
+    const here = names(['PRESENT', 'PRESENT_VIRTUAL']);
+    const sorry = names(['APOLOGY']); const away = names(['ABSENT']);
+    const points = (mins.items || []).filter(x => x.discussion || x.title);
+    const body = `${ownHeading(data, 'MINUTES')}${ownDetails(data)}
+        <h3>Who was there</h3>
+        <p><strong>Present:</strong> ${here || 'nobody recorded'}.</p>
+        ${sorry ? `<p><strong>Apologies:</strong> ${sorry}.</p>` : ''}
+        ${away ? `<p><strong>Absent:</strong> ${away}.</p>` : ''}
+        <h3>Points</h3>
+        ${points.map((x, i) => `<div class="minute"><div><span class="mno">${i + 1}.</span> &nbsp;<strong>${esc(x.title)}</strong></div><p>${x.discussion ? multiline(x.discussion) : '<span class="muted">Nothing recorded.</span>'}</p></div>`).join('')}
+        ${mins.aob ? `<div class="minute"><div><strong>Any other business</strong></div><p>${multiline(mins.aob)}</p></div>` : ''}
+        <h3>Decisions</h3>
+        ${(data.decisions || []).length ? `<ol class="items">${data.decisions.map(d => `<li>${multiline(d.decision)}${d.how ? ` <span class="muted">(${esc(d.how)})</span>` : ''}</li>`).join('')}</ol>` : '<p class="muted">No decisions.</p>'}
+        <h3>Action points</h3>
+        ${(data.actions || []).length ? `<table><thead><tr><th style="width:30px;">No.</th><th>What</th><th style="width:170px;">Who</th><th style="width:120px;">By</th></tr></thead><tbody>${data.actions.map(a => `<tr><td>${esc(a.no)}</td><td>${esc(a.action)}</td><td>${esc(a.person_name)}</td><td>${a.due_date ? plainDate(a.due_date) : 'no day set'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No action points.</p>'}
+        ${mins.closing_time ? `<p style="margin-top:12px;">The meeting closed at ${esc(mins.closing_time)}.</p>` : ''}
+        ${signatures(data, [['Chairperson', 'chairperson', 'Chairman'], ['Secretary of the meeting', 'secretary', 'Secretary']])}`;
+    return shell({ title: `Minutes, ${m.title}`, docLabel: 'Minutes', reference: m.reference_code, date: data.generated_date, body });
+};
+
+// ============================================================
 // Dispatch by template_data.doc_kind (DocumentsPage reopens a saved
 // document with this) and by document_type.
 // ============================================================
@@ -734,6 +797,8 @@ export const GOVERNANCE_RENDERERS = {
     WRITTEN: writtenResolutionTemplate,
     CERTIFIED: certifiedResolutionTemplate,
     ESIGN_CONSENT: esignConsentTemplate, // v1.95.0
+    INTERNAL_AGENDA: ownAgendaTemplate, // v1.101.0
+    INTERNAL_MINUTES: ownMinutesTemplate, // v1.101.0
 };
 export const GOVERNANCE_DOCUMENT_TYPES = {
     NOTICE: 'NOTICE_OF_MEETING',
@@ -761,6 +826,8 @@ export const governanceDocTitle = (kind, data) => {
     case 'WRITTEN': return `${KIND_LABEL[r.kind] || 'Written Resolution'} ${r.resolution_number} — ${r.title}`;
     case 'CERTIFIED': return `Certified copy — ${r.resolution_number} — ${r.title}`;
     case 'ESIGN_CONSENT': return `Consent to electronic signatures — ${(data.signer || {}).name || ''}`;
+    case 'INTERNAL_AGENDA': return `Agenda, ${m.title}, ${plainDate(m.meeting_date)}`;
+    case 'INTERNAL_MINUTES': return `Minutes, ${m.title}, ${plainDate(m.meeting_date)}`;
     default: return 'Document';
     }
 };

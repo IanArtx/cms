@@ -5,7 +5,8 @@
 // ============================================================
 
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
+import MeetingForDocument from './MeetingForDocument'; // v1.101.0
 import { documentsAPI, categoriesAPI, usersAPI } from '../../api/endpoints';
 import { getErrorMessage } from '../../utils/helpers';
 import { useAuth } from '../../contexts/AuthContext';
@@ -297,6 +298,9 @@ const GenerateDocumentPage = () => {
     const navigate = useNavigate();
     const { user } = useAuth();
 
+    // v1.101.0 — the meeting an agenda or minutes are for (?kind=agenda|minutes&meeting=<id>)
+    const [params] = useSearchParams();
+    const [meetingId, setMeetingId] = useState(params.get('meeting') || '');
     const [templates,        setTemplates]        = useState([]);
     const [categories,       setCategories]       = useState([]);
     const [users,            setUsers]            = useState([]);
@@ -384,6 +388,16 @@ const GenerateDocumentPage = () => {
     // document — that only happens in handleConfirmGenerate below,
     // and only once per click.
     // --------------------------------------------------------
+    // v1.101.0 — opened for one meeting: its template is chosen already
+    const wanted = params.get('kind');
+    useEffect(() => {
+        if (!wanted || !templates.length) return;
+        const t = templates.find(x => x.template_type === (wanted === 'minutes' ? 'MEETING_MINUTES' : 'MEETING_AGENDA'));
+        if (t) handleTemplateSelect(t);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [templates]);
+    const forMeeting = ['MEETING_AGENDA', 'MEETING_MINUTES'].includes(selectedTemplate?.template_type);
+
     const handlePreview = (e) => {
         e.preventDefault();
         if (!selectedTemplate) return;
@@ -501,8 +515,8 @@ const GenerateDocumentPage = () => {
             {/* v1.79.0 — statutory meeting documents live with the meeting */}
             <div className="mb-4 bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm text-blue-800">
                 Notices of meetings, proxy forms, registers of attendance, AGM / board minutes, resolutions and certified copies for URSB
-                are produced from the meeting itself, in the standard statutory form — see{' '}
-                <Link to="/meetings" className="underline font-medium">Meetings &amp; resolutions</Link>.
+                are produced from the meeting itself, in the standard statutory form: see{' '}
+                <Link to="/meetings" className="underline font-medium">Meetings and resolutions</Link>. For the agenda or minutes of any other meeting, choose the template and then the meeting.
             </div>
 
             {/* Step 1 */}
@@ -538,8 +552,9 @@ const GenerateDocumentPage = () => {
                 </div>
             </div>
 
-            {selectedTemplate && config && <DraftNotice draft={draft} className="mb-3" />}
-            {selectedTemplate && config && (
+            {forMeeting && <MeetingForDocument key={selectedTemplate.id} kind={selectedTemplate.template_type} value={meetingId} onChange={(x) => { setMeetingId(x); setPreviewHtml(null); }} />}
+            {selectedTemplate && config && !(forMeeting && meetingId) && <DraftNotice draft={draft} className="mb-3" />}
+            {selectedTemplate && config && !(forMeeting && meetingId) && (
                 <form data-no-review onSubmit={handlePreview}>
                     {/* Step 2 */}
                     <div className="card mb-6">

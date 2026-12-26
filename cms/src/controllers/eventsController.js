@@ -35,7 +35,7 @@ const onlyManual = asyncHandler(async (req, res, next) => {
         FROM events e LEFT JOIN company_meetings m ON m.id = e.meeting_id WHERE e.id = $1`, [Number(req.params.id) || 0]);
     const e = r.rows[0];
     if (e && e.source === 'MEETING') {
-        throw createError.conflict(`This entry follows the meeting "${e.meeting_title || ''}" — change, cancel or close it on the meeting's page (Meetings & resolutions); the calendar follows.`);
+        throw createError.conflict(`This entry follows the meeting "${e.meeting_title || ''}" — change, cancel or close it on the meeting's page (Meetings and resolutions); the calendar follows.`);
     }
     if (e && e.source === 'ANNIVERSARY') {
         throw createError.conflict('The anniversary follows the date of incorporation under Tax › Registration — change it there.');
@@ -123,7 +123,7 @@ const createEvent = asyncHandler(async (req, res) => {
             SELECT e.id, r.reference_code FROM events e JOIN references_registry r ON r.id = e.reference_id WHERE e.meeting_id = $1`, [m.id])).rows[0];
         return sendCreated(res, {
             event_id: ev ? ev.id : null, reference: ev ? ev.reference_code : null, meeting_id: m.id, status: 'APPROVED',
-        }, `Meeting "${m.title}" made and put in the calendar. Open it under Meetings & resolutions to set the agenda and issue the notice — everyone on its register is emailed then.`);
+        }, `Meeting "${m.title}" made and put in the calendar. Open it under Meetings and resolutions to set the agenda and issue the notice — everyone on its register is emailed then.`);
     }
 
     // Captured inside the transaction, used just after it commits —
@@ -1182,7 +1182,8 @@ const calendarOccurrences = async (from, to, { approvedOnly = false, withCancell
     const r = await query(`
         SELECT e.id, e.title, e.location, e.event_date, e.end_date, e.recurrence, e.status, e.is_online, e.meeting_link,
                e.meeting_provider, e.source, e.meeting_id, e.description, r.reference_code, et.name AS event_type,
-               cm.status AS meeting_status, cm.meeting_type
+               cm.status AS meeting_status, cm.meeting_type,
+               ${(await require('../services/internalMeetingService').ready()) ? '(SELECT mt.name FROM meeting_types mt WHERE mt.id = cm.meeting_type_id)' : 'NULL'} AS own_type_name
         FROM   events e
         JOIN   references_registry r ON r.id = e.reference_id
         JOIN   event_types et ON et.id = e.event_type_id
@@ -1238,6 +1239,7 @@ const makeMeeting = asyncHandler(async (req, res) => {
     if (ev.source !== 'MANUAL') throw createError.conflict('This entry is already kept by the system.');
     if (ev.abbreviation !== 'MTG' && ev.type_name !== 'Meeting') throw createError.badRequest('Only an event of the type "Meeting" can be made a company meeting.');
     if (['CANCELLED', 'COMPLETED'].includes(ev.status)) throw createError.conflict('This event is cancelled or completed.');
+    // v1.101.0 — the company's own types go through POST /api/meetings/plan with event_id
     if (!['AGM', 'EGM', 'BOARD'].includes(req.body.meeting_type)) throw createError.badRequest('Choose the kind of meeting: AGM, EGM or BOARD.');
     const { createMeetingRecord } = require('./meetingsController');
     // this event becomes the meeting's calendar entry (no second one is made)
@@ -1248,7 +1250,7 @@ const makeMeeting = asyncHandler(async (req, res) => {
     });
     await calendar.syncMeetingEventSafe(m.id, req.user.id);
     sendSuccess(res, { event_id: ev.id, meeting_id: m.id },
-        `This event is now the ${m.title}. Set the agenda and issue the notice under Meetings & resolutions — everyone on its register is emailed then.`);
+        `This event is now the ${m.title}. Set the agenda and issue the notice under Meetings and resolutions — everyone on its register is emailed then.`);
 });
 
 // ============================================================

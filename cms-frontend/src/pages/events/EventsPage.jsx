@@ -4,7 +4,7 @@
 // ============================================================
 
 import { useState, useEffect, useCallback } from 'react';
-import { eventsAPI, categoriesAPI, usersAPI, settingsAPI } from '../../api/endpoints';
+import { eventsAPI, categoriesAPI, usersAPI, settingsAPI, meetingsAPI } from '../../api/endpoints';
 import { formatDateTime, formatDate, getErrorMessage } from '../../utils/helpers';
 import PageHeader from '../../components/common/PageHeader';
 import DataTable from '../../components/common/DataTable';
@@ -18,7 +18,8 @@ import DocumentPreviewModal from '../../components/common/DocumentPreviewModal';
 import { useNewParam } from '../../hooks/useNewParam'; // v1.71.0 — "+ New" menu
 import useFormDraft from '../../hooks/useFormDraft'; // v1.81.0 — unfinished forms kept
 import DraftNotice from '../../components/common/DraftNotice';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Modal } from '../meetings/meetingUi';
 import EventsCalendar from './EventsCalendar'; // v1.94.0 — calendar view (the default)
 
 const BLANK_EVENT_FORM = {
@@ -215,9 +216,11 @@ const CreateEventModal = ({
                                     <option value="EGM">Yes — Extraordinary General Meeting</option>
                                     <option value="BOARD">Yes — Board meeting</option>
                                 </select>
+                                {/* v1.101.0 */}
+                                {!form.company_meeting_type && <p className="text-xs text-gray-600 mt-2 mb-0">A members' meeting, management meeting, finance review or project meeting, once or regular: <Link to="/meetings/new" className="underline font-semibold">plan it under Meetings</Link>. It comes into the calendar by itself.</p>}
                                 {form.company_meeting_type && (
                                     <p className="text-xs text-gray-600 mt-2">
-                                        The meeting is made under Meetings &amp; resolutions with this date, time and place, and this
+                                        The meeting is made under Meetings and resolutions with this date, time and place, and this
                                         calendar entry follows it. Set its agenda and issue the notice there — everyone on its register is
                                         emailed with the notice. (No separate approval of the event is needed.)
                                     </p>
@@ -606,17 +609,17 @@ const EventsPage = () => {
     };
 
     // v1.94.0 — an event of the type "Meeting" made a company meeting
-    const handleMakeMeeting = async (row) => {
-        const type = await confirm({
-            title: 'Make it a company meeting',
-            message: 'Which meeting is it? Type AGM, EGM or BOARD. The meeting is made under Meetings & resolutions with this date, time and place, and this event follows it from then on.',
-            requireInput: true,
-            confirmLabel: 'Make it a meeting',
-        });
-        if (!type) return;
+    // v1.101.0 — of any type; an AGM, EGM or board meeting keeps its own way
+    const navigate = useNavigate();
+    const [making, setMaking] = useState(null);
+    const [ownTypes, setOwnTypes] = useState([]);
+    useEffect(() => { meetingsAPI.getTypes().then(r => setOwnTypes(r.data.data.types.filter(t => t.can_call))).catch(() => {}); }, []);
+    const handleMakeMeeting = async (row, kind) => {
+        if (/^\d+$/.test(kind)) { navigate(`/meetings/new?type=${kind}&event=${row.id}`); return; }
+        setMaking(null);
         setActionLoading(row.id);
         try {
-            const r = await eventsAPI.makeMeeting(row.id, { meeting_type: String(type).trim().toUpperCase() });
+            const r = await eventsAPI.makeMeeting(row.id, { meeting_type: kind });
             setNotice(r.data.message);
             loadEvents(); setReloadKey(k => k + 1);
         } catch (err) {
@@ -768,13 +771,13 @@ const EventsPage = () => {
                             <PencilIcon className="h-4 w-4" />
                         </button>
                     )}
-                    {!isSystem(row) && canRunMeetings && row.event_type === 'Meeting' &&
+                    {!isSystem(row) && (canRunMeetings || ownTypes.length > 0) && row.event_type === 'Meeting' &&
                      !['CANCELLED', 'COMPLETED'].includes(row.status) && (
                         <button
-                            onClick={() => handleMakeMeeting(row)}
+                            onClick={() => setMaking(row)}
                             disabled={actionLoading === row.id}
                             className="p-1.5 rounded-lg bg-primary-50 text-primary-700 hover:bg-primary-100 transition-colors"
-                            title="Make it a company meeting (AGM / EGM / board)"
+                            title="Make it a meeting of the company"
                         >
                             <BuildingOffice2Icon className="h-4 w-4" />
                         </button>
@@ -932,6 +935,14 @@ const EventsPage = () => {
                 event={extendingRecord}
             />
 
+            {/* v1.101.0 — which kind of meeting an event becomes */}
+            <Modal isOpen={!!making} onClose={() => setMaking(null)} title="Make it a meeting" subtitle={making ? `"${making.title}" keeps its place in the calendar and follows the meeting from then on.` : null}>
+                <div className="flex flex-wrap gap-2">
+                    {ownTypes.map(t => <button key={t.id} type="button" className="pill" onClick={() => handleMakeMeeting(making, String(t.id))}>{t.name}</button>)}
+                    {canRunMeetings && [['BOARD', 'Board meeting'], ['EGM', 'EGM'], ['AGM', 'AGM']].map(([k, l]) => <button key={k} type="button" className="pill" onClick={() => handleMakeMeeting(making, k)}>{l}</button>)}
+                </div>
+                <div className="flex justify-end mt-5"><button type="button" className="btn-secondary" onClick={() => setMaking(null)}>Cancel</button></div>
+            </Modal>
             <DocumentPreviewModal preview={preview} onClose={() => setPreview(null)} />
         </div>
     );

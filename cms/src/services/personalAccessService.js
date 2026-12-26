@@ -96,7 +96,7 @@ const AREAS = [
     { code: 'budget', label: 'Budget', api: ['/api/budget'] }, // v1.99.0
     { code: 'reports', label: 'Reports & ledger (incl. financial statements)', api: ['/api/reports'] },
     { code: 'events', label: 'Events', api: ['/api/events'] },
-    { code: 'meetings', label: 'Meetings & resolutions', api: ['/api/meetings'] },
+    { code: 'meetings', label: 'Meetings and resolutions', api: ['/api/meetings'] },
     { code: 'documents', label: 'Documents', api: ['/api/documents'] },
     { code: 'service-fees', label: 'Service fees', api: ['/api/service-fees'] },
     { code: 'members', label: 'Members (other people’s details, roles, access)', api: ['/api/users', '/api/member-register', '/api/access'] },

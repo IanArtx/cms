@@ -524,7 +524,7 @@ const mine = async (R, userId) => {
         .reduce((s, c) => s + (f.convert(c.amount, c.currency_id, E.id, c.d) || 0), 0);
     const back = (await query(`SELECT SUM(COALESCE((to_jsonb(dd)->>'net_amount')::numeric, dd.amount)) AS t, d.currency_id, dd.paid_at::date::text AS d FROM dividend_distributions dd JOIN dividends d ON d.id = dd.dividend_id WHERE dd.user_id = $1 AND dd.status = 'PAID' GROUP BY d.currency_id, dd.paid_at::date`, [userId])).rows
         .reduce((s, x) => s + (f.convert(x.t, x.currency_id, E.id, x.d) || 0), 0);
-    const meet = (await query(`SELECT a.status FROM meeting_attendance a JOIN company_meetings m ON m.id = a.meeting_id WHERE a.user_id = $1 AND m.status NOT IN ('CANCELLED', 'DRAFT') AND m.closed_at IS NOT NULL AND m.meeting_date BETWEEN $2 AND $3`, [userId, R.start, R.to])).rows;
+    const meet = (await query(`SELECT a.status FROM meeting_attendance a JOIN company_meetings m ON m.id = a.meeting_id WHERE a.user_id = $1 AND m.status NOT IN ('CANCELLED', 'DRAFT') AND m.meeting_type IN ('AGM', 'EGM', 'BOARD') AND m.closed_at IS NOT NULL AND m.meeting_date BETWEEN $2 AND $3`, [userId, R.start, R.to])).rows;
     const worth = v?.share && me ? { ugx: r2(v.share.ugx * me.shares), eur: v.share.eur === null ? null : r2(f.pair(v.share.ugx * me.shares, today()).eur) } : null;
     const inE = worth ? (E.id === f.F.id ? worth.ugx : worth.eur) : null;
     return {

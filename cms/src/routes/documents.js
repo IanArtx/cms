@@ -33,6 +33,7 @@ router.use(requireConsent);
 // isFinanceDocumentBlocked below), with staff_document_grants as the
 // one explicit exception an Admin can carve out per document.
 router.use(blockAuditor);
+router.use((req, res, next) => require('../services/internalMeetingService').ready().then(() => next(), next)); // v1.101.0
 
 // ============================================================
 // TEMPLATE ROUTES

@@ -61,6 +61,7 @@ const extractPersonSignatories = (documentType, templateData) => {
 const { applyStamps, getAppliedStamps } = require('../services/stampService');
 const { uploadBuffer, generateKey, sendFileDownload, toKey } = require('../services/storageService');
 const { assertNotOwnRecord } = require('../services/approvalGuard'); // v1.72.0
+const internalMeetings = require('../services/internalMeetingService'); // v1.101.0
 
 // ============================================================
 // FINANCE DOCUMENT GATE (v1.21.0)
@@ -410,7 +411,11 @@ const approveDocument = asyncHandler(async (req, res) => {
     // same target and the document only becomes FINAL once every slot
     // of either kind is signed.
     const personSignatories = extractPersonSignatories(doc.document_type, doc.template_data);
-    const isRoleSignable = SIGNABLE_DOCUMENT_TYPES.includes(doc.document_type);
+    // v1.101.0 — the agenda and minutes of the company's own meetings: only
+    // the chairperson and the secretary of that meeting sign, never a role
+    const ownMeetingPaper = /^INTERNAL_/.test((doc.template_data && doc.template_data.doc_kind) || '');
+    if (ownMeetingPaper && doc.document_type === 'MEETING_MINUTES') throw createError.conflict('These minutes are signed by the chairperson and the secretary of the meeting. They need no other approval.');
+    const isRoleSignable = SIGNABLE_DOCUMENT_TYPES.includes(doc.document_type) && !ownMeetingPaper;
 
     if (isRoleSignable || personSignatories.length > 0) {
         // Checked BEFORE opening slots so we can tell "opening for the
@@ -986,6 +991,9 @@ const appendVisibility = (req, conditions, params) => {
     // category (Compliance › Consents › E-signature › year).
     if (isEsignViewer(req)) conditions.push(`(d.owner_user_id IS NULL OR d.document_type = 'ESIGN_CONSENT')`);
     else conditions.push('d.owner_user_id IS NULL');
+    // v1.101.0 — papers, agendas and minutes of the company's own meetings:
+    // only for the people who may read that meeting
+    if (internalMeetings.isReady()) { conditions.push(internalMeetings.documentVisibleSql(req.user, params)); p = params.length; }
     // Finance-restricted staff (Administrative Officer): hide Financial-
     // category documents (and sub-categories) unless individually
     // granted via staff_document_grants. Joined against category_paths'
@@ -1298,6 +1306,7 @@ const getDocumentById = asyncHandler(async (req, res) => {
 
     assertPersonalDocumentAccess(req, result.rows[0].owner_user_id, result.rows[0].document_type);
     await assertDocumentVisible(req, id, result.rows[0].category_full_abbreviation);
+    await internalMeetings.assertDocumentReadable(req.user, Number(id)); // v1.101.0
 
     // v1.78.0 — connected transactions (details only for people with
     // access to company finances; everyone else gets the count).
@@ -1341,6 +1350,7 @@ const downloadDocument = asyncHandler(async (req, res) => {
 
     assertPersonalDocumentAccess(req, doc.owner_user_id, doc.document_type);
     await assertDocumentVisible(req, id, doc.category_full_abbreviation);
+    await internalMeetings.assertDocumentReadable(req.user, Number(id)); // v1.101.0
 
     if (doc.source === 'UPLOADED') {
         // v1.29.1 — bytes come from storageService (R2 in production,

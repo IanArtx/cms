@@ -162,10 +162,10 @@ export const NAV_ITEMS = [
     { id: 'events', label: 'Events', href: '/events', group: 'office', icon: CalendarDaysIcon,
       show: (c) => c.hasPermission('EVENT_VIEW'), keywords: 'meeting calendar agm board' },
     // v1.79.0 — AGM / EGM / board meetings, register of attendance, resolutions
-    { id: 'meetings', label: 'Meetings & resolutions', href: '/meetings', group: 'office', icon: BuildingOffice2Icon,
+    { id: 'meetings', label: 'Meetings and resolutions', href: '/meetings', group: 'office', icon: BuildingOffice2Icon,
       show: (c) => !c.isAdminOfficer && (c.hasPermission('MEETING_VIEW') || c.hasPermission('MEETING_MANAGE')
           || c.hasRole(['Admin', 'Director', 'Secretary', 'Assistant Secretary', 'Shareholder'])),
-      keywords: 'agm egm annual general meeting board minutes resolution special ordinary written proxy register attendance quorum ursb filing notice' },
+      keywords: 'members management finance review project regular agenda action points types agm egm annual general meeting board minutes resolution special ordinary written proxy register attendance quorum ursb filing notice' },
     // v1.94.0 — the Acts the system cites, in versions
     { id: 'laws', label: 'Laws', href: '/laws', group: 'office', icon: ScaleIcon,
       show: (c) => !c.isAdminOfficer && c.hasRole(['Admin', 'Director', 'Secretary', 'Assistant Secretary']),
@@ -222,8 +222,8 @@ export const QUICK_ACTIONS = [
     { id: 'transfer', label: 'Transfer between accounts', href: '/transfers?new=1', needs: 'transfers',
       show: (c) => c.hasPermission('FINANCE_TRANSFER_CREATE') && !c.isAdminOfficer },
     { id: 'requisition', label: 'New requisition', href: '/requisitions?new=1', needs: 'requisitions', show: (c) => !c.isAdminOfficer },
-    { id: 'meeting', label: 'Convene a meeting', href: '/meetings?new=1', needs: 'meetings',
-      show: (c) => !c.isAdminOfficer && (c.hasPermission('MEETING_MANAGE') || c.hasRole(['Admin', 'Director', 'Secretary', 'Assistant Secretary'])) },
+    { id: 'meeting', label: 'New meeting', href: '/meetings/new', needs: 'meetings', // v1.101.0 — the Treasurer calls finance reviews
+      show: (c) => !c.isAdminOfficer && (c.hasPermission('MEETING_MANAGE') || c.hasRole(['Admin', 'Director', 'Secretary', 'Assistant Secretary', 'Treasurer'])) },
     { id: 'event', label: 'New event', href: '/events?new=1', needs: 'events',
       show: (c) => c.hasPermission('EVENT_CREATE') },
     { id: 'document', label: 'Upload a document', href: '/documents?new=1', needs: 'documents',

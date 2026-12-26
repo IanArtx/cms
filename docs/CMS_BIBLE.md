@@ -1,7 +1,7 @@
 # The CMS Bible
 ### The Complete Technical Reference for the ZWECK TUKULA Ltd Company Management System
 
-**Version documented:** 1.100.1
+**Version documented:** 1.101.0
 **Last updated:** 21 December 2026
 **Status:** Living document — update this file in the same session as any code change (see "How to Keep This Document Alive" near the end).
 
@@ -3294,6 +3294,26 @@ Diagram `docs/v1.100.0_statistics_rest.mermaid`.
 
 Decided 26 Dec 2026: "the look is consistent on PC because right now it has the both phone look and the old PC look", older look on all pages now, a new computer design later. From 768 px wide, Home, To do, My standing, Alerts, Menu, Capital goals, the pledge and round-2 conversations, Statistics and Budget use the blue header band (`PageHeader`) and plain white cards like every other page. Below 768 px the phone design of v1.96.0 stays. The change is one block at the end of `index.css` ("ONE LOOK ON THE COMPUTER") plus the header of each page; colours on the dark phone card are variables (`--hero-mint`, `--hero-link`, `--hero-track`) so the same markup is readable on a white card. Also repaired: alerts and "You owe nothing" stand in one row, and the savings-approved message shows the currency and a normal amount. No database change, no new package.
 
+#### 75. Meetings, Events and Documents Together (v1.101.0)
+
+Requested 26 Dec 2026, screens approved the same day with four answers: the chairperson and the secretary of the meeting always sign the minutes; people invited may answer "coming" or "not coming", but the attendance in the minutes is final; action points show in To do; nothing missing.
+
+**75.1 Types.** `meeting_types` holds the company's own types (MEM, MGT, FIN and PRJ come ready): who is invited, usual agenda, notice days, who must attend, who may read the minutes, usual period, who else may call one. The AGM, EGM and board meeting are not rows: they stay `company_meetings.meeting_type` AGM / EGM / BOARD with everything described for v1.79.0 to v1.94.0. The company's own meetings are `INTERNAL` with a `meeting_type_id`; every statutory step (notice, opening, votes, resolutions, proxies, URSB documents) refuses them in `loadMeeting`. Statistics and legal deadlines count AGM, EGM and board only.
+
+**75.2 Who may do what** (`internalMeetingService.js`). The Admin, the Secretary, the Assistant Secretary and the Directors run every type and change the types. A role named on a type runs that type; the Treasurer is named on the finance review only. The person writing the minutes may write the agenda and minutes of that meeting. Reading: those invited, the leader and the writer, Directors and Secretary; every member only when the type says so. The Documents list, a document's page, its download and the global search follow the same rule (`documentVisibleSql`), also for papers uploaded to a board meeting.
+
+**75.3 Regular meetings** (`meetingDatesService.js`, `meeting_series`). A period is days, weeks or months times a number; for months the same day, the same weekday of the month (a fifth one is "the last"), or the last working day (Monday to Friday; public holidays are not known). Meeting k is counted from the anchor, never from the one before, so one moved alone shifts nothing; moving it "with all that follow" moves the anchor. Meetings are made half a year ahead, at least two and at most 30 waiting, each with its event. A regular board meeting is possible too and stays statutory. Moving clears the answers and tells those already invited.
+
+**75.4 One agenda, one set of minutes.** The meeting keeps them. The agenda is written into Documents (`INTERNAL_AGENDA`) when it is saved or the invitation goes out, and follows every change until the minutes are sent. Sending the minutes makes a document with a copy of everything (`INTERNAL_MINUTES`) and opens exactly two signature places, chairperson and secretary, both of whom must be recorded as present; role signatories under Settings do not apply, and Approve refuses. Before both have signed, Take back supersedes that version. After that nothing changes. The document generator opens the same two editors for the meeting chosen; for an AGM, EGM or board meeting it uses the form for URSB; "No meeting" keeps the free form.
+
+**75.5 The last meeting** is worked out each time: the last one held of the same type, and of the same project or investment, before this day. Nothing is stored, so a meeting recorded in between corrects both sides. If the later minutes were already signed, the page says that a meeting was recorded after they were signed. Open action points of earlier meetings go into the next agenda.
+
+**75.6 Action points** (`meeting_actions`): person, day, open, done or dropped. The person is told when the minutes are sent for signing, reminded 3 days before the day and told once when it is late (job CalendarUpkeep, 08:10 Kampala). The person or those who run the meeting mark it as done; only the latter drop one, with a reason.
+
+**75.7 Earlier documents.** Agendas and minutes from the generator that belong to nothing are matched by day, then title; a manager says yes, chooses another, records the meeting, or leaves it. The meeting takes over the text where it has none.
+
+Meeting times are shown in Kampala time everywhere, also in the calendar for somebody in another country, with the local time beside it. Diagram `docs/v1.101.0_meetings.mermaid`.
+
 ---
 
 ## 5. Deployment Guide
@@ -3532,6 +3552,7 @@ Derived from the `cms/migration_vX.X.0.sql` files' own header comments — each 
 
 | Version | What changed |
 |---|---|
+| 1.101.0 | **Meetings, events and documents together.** The company's own types of meeting, regular meetings with any period, one agenda and one set of minutes shared by the meeting, the generator, Events and Documents, coming or not coming, decisions, action points in To do, papers, the last meeting found by itself, earlier documents matched. See §75. |
 | 1.100.1 | **One look on the computer.** Decided 26 Dec 2026. The blue header band and white cards on every page from 768 px; phones unchanged. The manual with pictures made again. No database change. See §74. |
 | 1.100.0 | **The rest of the statistics and the manual with pictures.** Money and FX, Investments, Office and governance, Legal deadlines (with those the company enters), System use (totals only), System health; a 13th nightly check; the first manual with marked screenshots, downloadable by everyone signed in. See §73. |
 | 1.99.0 | **Statistics, the yearly budget and figures to look at.** Requested 23 and 26 Dec 2026. Overview, Members and pledging, Member by member (officers), Capital goals, My figures, how every figure is worked out; 12 nightly checks; three levels of flags with editable limits, the 40% holding confirmed as right by a Director or the Treasurer; a budget per financial year prepared by the Treasurer and approved by a Director. See §72. |

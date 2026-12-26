@@ -20,6 +20,8 @@
 const router = require('express').Router();
 const { authenticate, requireAssignedRole, requireConsent, blockAuditor } = require('../middleware/auth');
 const c = require('../controllers/meetingsController');
+const own = require('../controllers/internalMeetingsController'); // v1.101.0 — the company's own meetings
+const { uploadSingle } = require('../middleware/upload');
 
 router.use(authenticate);
 router.use(requireAssignedRole);
@@ -32,6 +34,7 @@ router.use((req, res, next) => { if (!req.body) req.body = {}; next(); });
 // found" instead of being answered by another route's data.
 const { createError } = require('../utils/errors');
 router.param('id', (req, res, next, id) => (/^\d+$/.test(String(id)) ? next() : next(createError.notFound('Meeting not found'))));
+for (const k of ['tid', 'aid', 'pid', 'docId']) router.param(k, (req, res, next, id) => (/^\d+$/.test(String(id)) ? next() : next(createError.notFound('Not found')))); // v1.101.0
 router.param('rid', (req, res, next, id) => (/^\d+$/.test(String(id)) ? next() : next(createError.notFound('Resolution not found'))));
 
 // ---- fixed paths first (before /:id) ----
@@ -41,6 +44,18 @@ router.get('/my-actions', c.myActions);
 router.get('/document-categories', c.documentCategories);
 router.post('/documents', c.saveStatutoryDocument);
 router.post('/documents/:docId/reissue', (req, res, next) => { req.params.id = req.params.docId; next(); }, c.reissueUnderCurrentLaw); // v1.94.0
+
+// v1.101.0 — the company's own types of meeting, regular meetings, action
+// points, and agendas / minutes made before meetings had documents
+router.get('/types', own.listTypes);
+router.post('/types', own.createType);
+router.patch('/types/:tid', own.updateType);
+router.post('/preview', own.preview);
+router.post('/plan', own.plan);
+router.get('/actions', own.listActions);
+router.patch('/actions/:aid', own.setAction);
+router.get('/earlier-documents', own.earlierDocuments);
+router.post('/earlier-documents/:docId', own.decideEarlier);
 
 router.get('/resolutions', c.listResolutions);
 router.post('/resolutions/written', c.createWrittenResolution);
@@ -73,5 +88,18 @@ router.put('/:id/minutes', c.saveMinutes);
 router.post('/:id/close', c.closeMeeting);
 router.post('/:id/cancel', c.cancelMeeting);
 router.post('/:id/resolutions', c.createMeetingResolution);
+// v1.101.0
+router.post('/:id/move', own.move);
+router.post('/:id/cancel-planned', own.cancel);
+router.post('/:id/invite', own.inviteNow);
+router.post('/:id/answer', own.answer);
+router.post('/:id/people', own.addPerson);
+router.delete('/:id/people/:pid', own.removePerson);
+router.put('/:id/record', own.saveRecord);
+router.post('/:id/take-back', own.takeBack);
+router.get('/:id/paper/:kind', own.paper);
+router.post('/:id/papers', ...uploadSingle('document', 'documents'), own.addPaper);
+router.delete('/:id/papers/:docId', own.removePaper);
+router.get('/:id/documents/:docId', own.openDocument);
 
 module.exports = router;

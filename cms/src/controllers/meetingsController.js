@@ -138,8 +138,13 @@ const loadMeeting = async (db, id, { lock = false } = {}) => {
         JOIN   references_registry rr ON rr.id = m.reference_id
         WHERE  m.id = $1 ${lock ? 'FOR UPDATE OF m' : ''}`, [id]);
     if (!r.rows.length) throw createError.notFound('Meeting not found.');
+    // v1.101.0 — the company's own meetings have no notice, quorum, votes or
+    // register of attendance in the form for URSB
+    if (r.rows[0].meeting_type === 'INTERNAL') throw createError.conflict('This is one of the company\'s own meetings. It records decisions and action points; for a formal vote call a board or general meeting, or make a written resolution.');
     return r.rows[0];
 };
+// v1.101.0 — is it one of the company's own meetings (internalMeetingsController)?
+const isOwnMeeting = async (id) => isInt(id) && (await query(`SELECT 1 FROM company_meetings WHERE id = $1 AND meeting_type = 'INTERNAL'`, [id])).rows.length > 0;
 
 const loadAttendance = async (db, meetingId) => {
     const r = await db.query(`
@@ -182,7 +187,7 @@ const assertCanViewResolution = async (db, user, res) => {
 
 const meetingDocuments = async (db, meetingId, resolutionIds) => {
     const r = await db.query(`
-        SELECT d.id, d.title, d.document_type, d.status, d.created_at, d.related_record_type, d.related_record_id,
+        SELECT d.id, d.title, d.document_type, d.source, d.file_name, d.mime_type, d.status, d.created_at, d.related_record_type, d.related_record_id,
                rr.reference_code
         FROM   documents d
         LEFT JOIN references_registry rr ON rr.id = d.reference_id
@@ -284,7 +289,10 @@ const listMeetings = asyncHandler(async (req, res) => {
     const { type, status, year } = req.query;
     const where = [];
     const params = [];
-    if (type) { params.push(type); where.push(`m.meeting_type = $${params.length}`); }
+    const im = require('../services/internalMeetingService'); // v1.101.0
+    const own = await im.ready({ query });
+    if (/^\d+$/.test(String(type || '')) && own) { params.push(Number(type)); where.push(`m.meeting_type_id = $${params.length}`); }
+    else if (type) { params.push(type); where.push(`m.meeting_type = $${params.length}`); }
     if (status) { params.push(status); where.push(`m.status = $${params.length}`); }
     if (year && isInt(year)) { params.push(Number(year)); where.push(`EXTRACT(YEAR FROM m.meeting_date) = $${params.length}`); }
 
@@ -294,13 +302,20 @@ const listMeetings = asyncHandler(async (req, res) => {
         const onRegister = `EXISTS (SELECT 1 FROM meeting_attendance a WHERE a.meeting_id = m.id AND a.user_id = ${me})`;
         const board = gov.isDirector(req.user) ? 'TRUE' : onRegister;
         const general = canViewGeneral(req.user) ? 'TRUE' : onRegister;
-        where.push(`(CASE WHEN m.meeting_type = 'BOARD' THEN ${board} ELSE ${general} END)`);
+        const mine = own ? im.readableSql(req.user, params) : 'FALSE';
+        where.push(`(CASE WHEN m.meeting_type = 'BOARD' THEN ${board} WHEN m.meeting_type = 'INTERNAL' THEN ${mine} ELSE ${general} END)`);
     }
 
     const r = await query(`
         SELECT m.id, m.meeting_type, m.sequence_number, m.title, m.financial_year, m.meeting_date, m.start_time,
                m.venue, m.mode, m.status, m.chairperson_name, m.secretary_name, m.notice_issued_at,
-               m.has_special_business, m.opened_at, m.closed_at, rr.reference_code,
+               m.has_special_business, m.opened_at, m.closed_at, rr.reference_code, jsonb_array_length(m.agenda) AS agenda_points,
+               ${own ? `m.meeting_type_id, m.series_id, m.invited_at, ${im.MINUTES_STATE} AS minutes_state,
+               (SELECT t.name FROM meeting_types t WHERE t.id = m.meeting_type_id) AS type_name,
+               (SELECT a.answer FROM meeting_attendance a WHERE a.meeting_id = m.id AND a.user_id = ${Number(req.user.id)} LIMIT 1) AS my_answer,
+               (SELECT COUNT(*)::int FROM meeting_attendance a WHERE a.meeting_id = m.id AND a.answer = 'COMING') AS coming_count,
+               EXISTS (SELECT 1 FROM documents d WHERE d.related_record_type = 'company_meetings' AND d.related_record_id = m.id AND d.document_type IN ('MEETING_AGENDA', 'NOTICE_OF_MEETING') AND d.status NOT IN ('SUPERSEDED', 'DELETED')) AS agenda_made,
+               COALESCE((SELECT p.name FROM projects p WHERE p.id = m.project_id), (SELECT i.name FROM investments i WHERE i.id = m.investment_id)) AS belongs_name,` : ''}
                (SELECT COUNT(*)::int FROM meeting_attendance a WHERE a.meeting_id = m.id
                     AND a.capacity <> 'IN_ATTENDANCE' AND a.status IN ('PRESENT','PRESENT_VIRTUAL','BY_PROXY')) AS present_count,
                (SELECT COUNT(*)::int FROM meeting_attendance a WHERE a.meeting_id = m.id AND a.capacity <> 'IN_ATTENDANCE') AS entitled_count,
@@ -400,7 +415,15 @@ const DEFAULT_AGENDA = {
 // v1.94.0 — the meeting is made here for both the Meetings page and the
 // Events page (an event that is a company meeting); its calendar entry
 // follows it (calendarService.syncMeetingEvent).
-const createMeetingRecord = async (user, body, { ip = null, linkEventId = null } = {}) => {
+// v1.101.0 — createMeetingInTransaction does it inside a transaction already
+// open, so all the board meetings of a regular one are made together.
+const createMeetingRecord = async (user, body, opts = {}) => {
+    const meeting = await withTransaction((client) => createMeetingInTransaction(client, user, body, opts));
+    await calendar.syncMeetingEventSafe(meeting.id, user.id); // v1.94.0 — its calendar entry
+    return meeting;
+};
+
+const createMeetingInTransaction = async (client, user, body, { ip = null, linkEventId = null, series = null, index = null } = {}) => {
     requireManager(user);
     const req = { user, body, ip };
     const f = validateMeetingFields(req.body, { partial: false });
@@ -413,7 +436,7 @@ const createMeetingRecord = async (user, body, { ip = null, linkEventId = null }
     const past = f.meeting_date < gov.todayStr();
     const canRecordPast = await gov.v180Ready({ query });
     if (past && !canRecordPast) throw createError.conflict('Recording a past meeting needs the v1.80.0 database update — ask the Admin to run it.');
-    const meeting = await withTransaction(async (client) => {
+    {
         await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`meeting-sequence-${f.meeting_type}`]);
         const seq = await gov.nextMeetingSequence(client, f.meeting_type);
         const chairName = await userName(client, f.chairperson_user_id);
@@ -441,6 +464,7 @@ const createMeetingRecord = async (user, body, { ip = null, linkEventId = null }
         if (past) {
             m = (await client.query('UPDATE company_meetings SET recorded_after_event = TRUE WHERE id = $1 RETURNING *', [m.id])).rows[0];
         }
+        if (series) m = (await client.query('UPDATE company_meetings SET series_id = $2, series_index = $3 WHERE id = $1 RETURNING *', [m.id, series.id, index])).rows[0]; // v1.101.0
         await gov.buildRegister(client, m);
         // v1.94.0 — made from an event already in the calendar: that event
         // becomes the meeting's entry
@@ -459,9 +483,7 @@ const createMeetingRecord = async (user, body, { ip = null, linkEventId = null }
             description: `${past ? 'Recorded past meeting' : 'Created'} ${m.title} (${referenceCode}) for ${f.meeting_date}`, client,
         });
         return m;
-    });
-    await calendar.syncMeetingEventSafe(meeting.id, user.id); // v1.94.0 — its calendar entry
-    return meeting;
+    }
 };
 
 const createMeeting = asyncHandler(async (req, res) => {
@@ -473,6 +495,15 @@ const createMeeting = asyncHandler(async (req, res) => {
 // GET MEETING — GET /api/meetings/:id
 // Everything the meeting page and the documents need.
 // ============================================================
+// v1.101.0 — the last meeting of the same kind, found from the days; the
+// regular meeting this one belongs to; its entry in the calendar
+const previousAndSeries = async (db, user, meeting) => {
+    const im = require('../services/internalMeetingService');
+    if (!(await im.ready(db))) return { previous: null, series: null };
+    const event = (await db.query('SELECT id FROM events WHERE meeting_id = $1', [meeting.id])).rows[0];
+    return { previous: await im.previousBlock(db, user, { ...meeting, meeting_date: gov.dateStr(meeting.meeting_date) }), series: await im.seriesBlock(db, meeting), event_id: event ? event.id : null };
+};
+
 const buildMeetingView = async (db, user, meeting) => {
     const settings = await gov.getSettings(db);
     const attendance = await loadAttendance(db, meeting.id);
@@ -554,6 +585,7 @@ const buildMeetingView = async (db, user, meeting) => {
         proxy_deadline: proxyDeadline ? proxyDeadline.toISOString() : null,
         my_proxy: proxies.find(p => p.member_user_id === user.id && p.status === 'ACTIVE') || null,
         documents,
+        ...(await previousAndSeries(db, user, meeting)), // v1.101.0
         tally,
         notice,
         settings,
@@ -565,6 +597,7 @@ const buildMeetingView = async (db, user, meeting) => {
 };
 
 const getMeeting = asyncHandler(async (req, res) => {
+    if (await isOwnMeeting(req.params.id)) return require('./internalMeetingsController').getView(req, res); // v1.101.0
     const meeting = await loadMeeting({ query }, req.params.id);
     await assertCanView({ query }, req.user, meeting);
     sendSuccess(res, await buildMeetingView({ query }, req.user, meeting));
@@ -706,6 +739,7 @@ const setSignatories = asyncHandler(async (req, res) => {
 const NOTICE_FIELDS = ['meeting_date', 'start_time', 'venue', 'mode', 'agenda', 'has_special_business', 'virtual_link'];
 
 const updateMeeting = asyncHandler(async (req, res) => {
+    if (await isOwnMeeting(req.params.id)) return require('./internalMeetingsController').update(req, res); // v1.101.0
     requireManager(req.user);
     const f = validateMeetingFields(req.body, { partial: true });
     if (f.meeting_type !== undefined) throw createError.badRequest('The meeting type cannot be changed — cancel this meeting and create a new one.');
@@ -1701,6 +1735,7 @@ const myActions = asyncHandler(async (req, res) => {
         SELECT m.id, m.title, m.meeting_type, m.meeting_date, m.start_time, m.status, a.status AS my_status
         FROM   meeting_attendance a JOIN company_meetings m ON m.id = a.meeting_id
         WHERE  a.user_id = $1 AND a.confirmed_at IS NULL AND a.status <> 'BY_PROXY'
+        AND    m.meeting_type IN ('AGM', 'EGM', 'BOARD') -- v1.101.0
         AND  ((m.status = 'IN_PROGRESS')
            OR (m.status = 'NOTICE_ISSUED' AND m.meeting_date = CURRENT_DATE)
            OR (m.status = 'CLOSED' AND a.status IN ('PRESENT','PRESENT_VIRTUAL') AND m.closed_at > NOW() - INTERVAL '30 days'))
@@ -1723,6 +1758,7 @@ const myActions = asyncHandler(async (req, res) => {
     }
     sendSuccess(res, {
         confirm_attendance: confirm.rows.map(normMeeting),
+        ...(await require('./internalMeetingsController').waitingFor(req.user)), // v1.101.0
         sign_resolutions: sign.rows,
         upcoming: upcoming.rows.map(normMeeting),
         filings_due: filings.rows.map(r => ({ ...normResolution(r), overdue: gov.dateStr(r.filing_due_date) < gov.todayStr() })),
@@ -2315,6 +2351,6 @@ module.exports = {
     saveMinutes, closeMeeting, cancelMeeting,
     createMeetingResolution, updateResolution, recordVote, withdrawResolution, markFiled,
     createWrittenResolution, signWrittenResolution, getResolution, listResolutions, myActions,
-    documentCategories, saveStatutoryDocument, reissueUnderCurrentLaw, createMeetingRecord,
+    documentCategories, saveStatutoryDocument, reissueUnderCurrentLaw, createMeetingRecord, createMeetingInTransaction, loadMeeting, assertCanView,
     refreshResolutionDocuments, // v1.89.0
 };

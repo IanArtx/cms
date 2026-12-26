@@ -108,7 +108,7 @@ const BUSINESS_OPTIONS = [
     { value: 'SPECIAL', label: 'Special business' },
 ];
 
-export const MeetingFormModal = ({ isOpen, onClose, onSaved, meeting = null, settings = null }) => {
+export const MeetingFormModal = ({ isOpen, onClose, onSaved, meeting = null, settings = null, startWith = null }) => {
     const people = useDirectory();
     const editing = !!meeting;
     const [form, setForm] = useState({});
@@ -118,7 +118,7 @@ export const MeetingFormModal = ({ isOpen, onClose, onSaved, meeting = null, set
     // v1.81.0 — unfinished input kept and put back
     const [draftValue, setDraftValue] = useDraftFields({ form: [form, setForm], agenda: [agenda, setAgenda] });
     const draft = useFormDraft(editing ? `meeting:edit:${meeting.id}` : 'meeting:new', draftValue, setDraftValue, {
-        enabled: isOpen, title: editing ? `Edit meeting — ${meeting.title}` : 'Convene a meeting', page: editing ? `/meetings/${meeting.id}` : '/meetings?new=1',
+        enabled: isOpen, title: editing ? `Edit meeting — ${meeting.title}` : 'New meeting (URSB form)', page: editing ? `/meetings/${meeting.id}` : '/meetings?new=1',
     });
 
     useEffect(() => {
@@ -129,8 +129,9 @@ export const MeetingFormModal = ({ isOpen, onClose, onSaved, meeting = null, set
             meeting_date: meeting.meeting_date, start_time: hhmm(meeting.start_time), end_time: hhmm(meeting.end_time),
             venue: meeting.venue || '', mode: meeting.mode, virtual_link: meeting.virtual_link || '',
             chairperson_user_id: meeting.chairperson_user_id, secretary_user_id: meeting.secretary_user_id,
-        } : { meeting_type: 'AGM', mode: 'PHYSICAL', start_time: '10:00', meeting_date: '', venue: '', financial_year: String(new Date().getFullYear() - 1) });
+        } : { meeting_type: 'AGM', mode: 'PHYSICAL', start_time: '10:00', meeting_date: '', venue: '', financial_year: String(new Date().getFullYear() - 1), ...(startWith || {}) }); // v1.101.0 — startWith
         setAgenda(meeting ? (meeting.agenda || []).map(a => ({ ...a })) : []);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isOpen, meeting]);
 
     const set = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
@@ -172,7 +173,7 @@ export const MeetingFormModal = ({ isOpen, onClose, onSaved, meeting = null, set
 
     return (
         <Modal isOpen={isOpen} onClose={onClose} wide
-            title={editing ? (meeting.status === 'CLOSED' ? 'Correct the meeting details' : 'Edit meeting') : 'Convene a meeting'}
+            title={editing ? (meeting.status === 'CLOSED' ? 'Correct the meeting details' : 'Edit meeting') : 'New meeting, form for URSB'}
             subtitle={editing && meeting.status === 'CLOSED'
                 ? 'This meeting is closed. The correction is saved with the reason given in the correction bar and shown in the meeting\'s history. Generate its documents again afterwards.'
                 : editing && meeting.status === 'NOTICE_ISSUED' && meeting.meeting_date >= new Date().toISOString().slice(0, 10)

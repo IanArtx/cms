@@ -56,6 +56,10 @@ import MeetingsPage from './pages/meetings/MeetingsPage'; // v1.79.0
 import LawsPage from './pages/laws/LawsPage'; // v1.94.0
 import ESignConsentsPage from './pages/esignConsents/ESignConsentsPage'; // v1.95.0
 import MeetingDetailPage from './pages/meetings/MeetingDetailPage';
+import NewMeetingPage from './pages/meetings/own/NewMeetingPage'; // v1.101.0
+import MeetingPaperPage from './pages/meetings/own/MeetingPaperPage';
+import EarlierPage from './pages/meetings/own/EarlierPage';
+import { TypePage } from './pages/meetings/own/Types';
 import ResolutionDetailPage from './pages/meetings/ResolutionDetailPage';
 import DocumentsPage from './pages/documents/DocumentsPage';
 import ReportsPage from './pages/reports/ReportsPage';
@@ -202,6 +206,14 @@ function App() {
                             {/* v1.81.0 — old notifications linked here without a number */}
                             <Route path="meetings/resolutions" element={<Navigate to="/meetings?tab=resolutions" replace />} />
                             <Route path="meetings/resolutions/:rid" element={<ResolutionDetailPage />} />
+                            {/* v1.101.0 — the company's own meetings */}
+                            <Route path="meetings/new" element={<NewMeetingPage />} />
+                            <Route path="meetings/earlier" element={<EarlierPage />} />
+                            <Route path="meetings/types" element={<Navigate to="/meetings?tab=types" replace />} />
+                            <Route path="meetings/types/new" element={<TypePage />} />
+                            <Route path="meetings/types/:tid" element={<TypePage />} />
+                            <Route path="meetings/:id/agenda" element={<MeetingPaperPage kind="agenda" />} />
+                            <Route path="meetings/:id/minutes" element={<MeetingPaperPage kind="minutes" />} />
                             <Route path="meetings/:id" element={<MeetingDetailPage />} />
                             <Route path="find/:code" element={<FindPage />} />
                             <Route path="documents/generate" element={<GenerateDocumentPage />} />

@@ -484,6 +484,12 @@ unchanged, just add the equivalent lines to `render.yaml` and
   the file `cms/assets/manual/visual-manual.pdf` in the backend; only people
   signed in can download it. Render's backups cannot be seen by the system:
   the Admin notes them under Statistics › System health.
+- **Meetings, events and documents together** (v1.101.0): run the updater on
+  each database (adds `meeting_types`, `meeting_series`, `meeting_decisions`,
+  `meeting_actions`, `meeting_document_choices` and a few columns on
+  `company_meetings` and `meeting_attendance`); no new package, no script.
+  The job of 08:10 (Kampala) makes the next regular meetings, sends the
+  invitations that are due and reminds of action points.
 - **One look on the computer** (v1.100.1): no database change, no new
   package, no script. The frontend rebuilds.
 - **Statistics, the yearly budget and figures to look at** (v1.99.0): run the

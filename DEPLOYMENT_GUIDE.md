@@ -453,6 +453,51 @@ unchanged, just add the equivalent lines to `render.yaml` and
   rebuilt or is down, add `MAINTENANCE_MODE` = `on` to the backend
   service's **Environment** in Render instead — members then see the
   maintenance page even without a database. Delete it when finished.
+- **Round 2 asks each reserve; holding status** (v1.97.0): run the updater
+  on each database (adds `capital_goal_reserve_requests`, `company_relations`,
+  round-2 settings and `reserve_in_pledge`); no new package. Then, on each
+  database, run `convert_past_pledges_v1.97.0.js` with `--dry-run` first and
+  again without it — it shows the pledges of months before v1.93 as accepted +
+  reserve called, and saves only if every check is ✅. Push and let Render
+  redeploy.
+- **Corrections** (v1.98.0): run the updater on each database (adds
+  `capital_goal_changes` and the "not in use" columns of `documents`, and lets
+  a cancelled goal be replaced); no new package. Then, on each database, run
+  `repair_side_fund_credit_v1.98.0.js` with `--dry-run` first and again
+  without it. Make sure at least two people hold the Director role: one
+  Director approves goals, never the person who asked.
+- **Late fines on capital goals can be switched off** (v1.98.1): run the
+  updater on each database (adds `fines_enabled` to
+  `capital_call_fine_settings` and `capital_goals`, both on); no new package,
+  no script.
+- **Documentation of projects, capital goals and investments** (v1.98.2): run
+  the updater on each database (adds `lifecycle_reports` and the document type
+  `LIFECYCLE_REPORT`); no new package, no script. The first night, or the first
+  change to a project, goal or investment, files the final documentation of
+  everything that ended before.
+- **A Director signs the final documentation** (v1.98.3): no database change,
+  no new package, no script. Final ones filed before it are sent to the
+  Directors for signature by the next nightly run.
+- **The rest of the statistics, legal deadlines and the manual with pictures**
+  (v1.100.0): run the updater on each database (adds `legal_deadlines`,
+  `usage_*` and `system_*` tables); no new package, no script. The manual is
+  the file `cms/assets/manual/visual-manual.pdf` in the backend; only people
+  signed in can download it. Render's backups cannot be seen by the system:
+  the Admin notes them under Statistics › System health.
+- **One look on the computer** (v1.100.1): no database change, no new
+  package, no script. The frontend rebuilds.
+- **Statistics, the yearly budget and figures to look at** (v1.99.0): run the
+  updater on each database (adds `budgets`, `budget_versions`, `budget_lines`
+  and the `statistics_*` tables); no new package, no script. The nightly check
+  runs at 02:00 (Kampala), the summary for the officers on Mondays at 08:40.
+- **The phone-first redesign** (v1.96.0): no database change and no new
+  package — push and let Render redeploy (the frontend rebuilds). The home
+  page is now the redesigned Home; the former dashboard is at /company.
+- **Consent to electronic signatures, renewed** (v1.95.0): run the updater on
+  each database (adds `esign_consent_settings`, `esign_consents`, the document
+  type `ESIGN_CONSENT` and the Electronic Signatures / Data Protection Acts
+  under Laws); no new package. Push and let Render redeploy. Members are asked
+  for the consent before their next signature, and once by notification.
 - **The URA return balances to the shilling** (v1.94.1): no database change,
   no new package — push and let Render redeploy, then download the filing
   worksheet again.

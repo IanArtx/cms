@@ -338,6 +338,8 @@ const confirmationCode = (parts) => {
 // of signature never alters what was signed. Refused when none is saved.
 // ------------------------------------------------------------
 const captureSignature = async (client, userId, label) => {
+    // v1.95.0 — nobody signs without a valid consent to electronic signatures
+    await require('./esignConsentService').assertConsent(client, userId);
     const r = await client.query('SELECT signature_path FROM users WHERE id = $1', [userId]);
     const path = r.rows[0] && r.rows[0].signature_path;
     if (!path) {

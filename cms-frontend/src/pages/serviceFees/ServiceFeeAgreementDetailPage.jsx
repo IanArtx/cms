@@ -103,7 +103,7 @@ const AgreementWhtCard = ({ agreementId, canManage }) => {
                         <input className="input" value={form.reason} onChange={e => setForm(p => ({ ...p, reason: e.target.value }))} placeholder="e.g. new contract terms" /></div>
                     <div className="sm:col-span-3 flex justify-end gap-2">
                         <button className="btn-secondary text-sm" onClick={() => setForm(null)}>Cancel</button>
-                        <button className="btn-primary text-sm" disabled={!form.reason || !form.effective_from} onClick={save}>Save amendment</button>
+                        <button data-review-submit className="btn-primary text-sm" disabled={!form.reason || !form.effective_from} onClick={save}>Save amendment</button>
                     </div>
                 </div>
             )}

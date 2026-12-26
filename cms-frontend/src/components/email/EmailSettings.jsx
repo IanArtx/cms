@@ -113,7 +113,7 @@ export const CompanyEmailSettings = () => {
                 ))}
             </div>
             <div className="flex justify-end">
-                <button type="button" className="btn-primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save email settings'}</button>
+                <button data-review-submit type="button" className="btn-primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save email settings'}</button>
             </div>
         </div>
     );
@@ -187,7 +187,7 @@ export const MyEmailPreferences = () => {
             <div className="flex flex-wrap items-center justify-end gap-2">
                 {changed > 0 && <span className="text-xs text-amber-700 mr-auto">{changed} unsaved change{changed === 1 ? '' : 's'}</span>}
                 <button type="button" className="btn-secondary text-sm" disabled={busy || !changed} onClick={() => setStaged({})}>Discard</button>
-                <button type="button" className="btn-primary text-sm" disabled={busy || !changed} onClick={save}>{busy ? 'Saving…' : 'Save my choices'}</button>
+                <button data-review-submit type="button" className="btn-primary text-sm" disabled={busy || !changed} onClick={save}>{busy ? 'Saving…' : 'Save my choices'}</button>
             </div>
         </div>
     );

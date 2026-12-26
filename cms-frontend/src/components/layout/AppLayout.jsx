@@ -20,10 +20,13 @@ import ConfirmModal from '../common/ConfirmModal';
 import MobileNav from './MobileNav';
 import { LayoutProvider } from './LayoutContext';
 import HeldEntryNotice from '../common/HeldEntryNotice'; // v1.73.0
+import { ESignConsentGate, ESignConsentBanner } from '../esign/ESignConsent'; // v1.95.0
 import DocumentViewerHost from '../common/DocumentViewerHost'; // v1.81.0
+import RecordReview from '../common/RecordReview'; // v1.98.0
 import { TourProvider } from '../tour/TourProvider'; // v1.82.0 — guided tour
 import MaintenanceStatusBar from '../maintenance/MaintenanceStatusBar'; // v1.74.0
 import useScrollHints from '../../hooks/useScrollHints'; // v1.77.0
+import { seePart } from '../../utils/usage'; // v1.100.0
 import { settingsAPI } from '../../api/endpoints';
 import { setStatutory } from '../../utils/exportUtils'; // v1.79.0
 import { NAV_ITEMS, findItemForPath } from './navConfig'; // v1.89.0
@@ -44,6 +47,9 @@ const AppLayout = () => {
         const item = findItemForPath(location.pathname, NAV_ITEMS);
         return item && hidden.includes(item.id) ? item : null;
     })();
+
+    // v1.100.0 — which part of the system is used, once a month (totals only)
+    useEffect(() => { if (user) seePart(location.pathname, user.id); }, [location.pathname, user]);
 
     // v1.79.0 — the registration number, TIN and registered office
     // printed on every generated document's letterhead. Loaded once
@@ -119,6 +125,8 @@ const AppLayout = () => {
                 {/* v1.74.0 — Admin reminder while maintenance mode is on */}
                 <MaintenanceStatusBar />
                 <TopBar onLogoutClick={() => setShowLogoutConfirm(true)} />
+                {/* v1.95.0 — consent to electronic signatures missing / running out */}
+                <ESignConsentBanner />
 
                 {/* Page content. Extra space at the bottom on phones so the
                     bottom bar never covers the last row of a page. */}
@@ -136,11 +144,15 @@ const AppLayout = () => {
 
             <MobileNav />
 
+            {/* v1.95.0 — the consent form opens by itself when a signing needs it */}
+            <ESignConsentGate />
+
             {/* v1.73.0 — "Sent for approval" notice for held money entries */}
             <HeldEntryNotice />
 
             {/* v1.81.0 — every document preview / print opens here, on any device */}
             <DocumentViewerHost />
+            <RecordReview />
 
             {/* Shared Logout confirmation — reached from the sidebar and the
                 profile menu (v1.28.2). Idle-timeout logout bypasses it. */}

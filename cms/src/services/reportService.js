@@ -355,6 +355,8 @@ const generateGeneralReport = async (year, month) => {
         investments:    investmentsResult.rows,
         contributions:  contributionsResult.rows,
         upcoming_events: eventsResult.rows,
+        // v1.99.0 — unusual figures that concern the whole company (never one member)
+        to_look_at: await require('./statisticsFlagsService').forReport(startDate, endDate).catch(() => []),
     };
 };
 
@@ -587,6 +589,9 @@ const renderGeneralReportHTML = async (report) => {
                     </thead>
                     <tbody>${upcomingRows || '<tr><td colspan="4" style="padding:8px; text-align:center;">No upcoming events</td></tr>'}</tbody>
                 </table>
+${(report.to_look_at || []).length ? `
+                <h2 style="color:#1e3a5f; margin-top:28px;">Figures to look at</h2>
+                <ul style="line-height:1.6; padding-left:18px;">${report.to_look_at.map(f => `<li><strong>${String(f.title).replace(/</g, '&lt;')}</strong>. ${String(f.body).replace(/</g, '&lt;')}</li>`).join('')}</ul>` : ''}
 
             </div>
 

@@ -11,6 +11,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { requisitionsAPI, accountsAPI, categoriesAPI } from '../../api/endpoints';
+import { taskStarted } from '../../utils/usage'; // v1.100.0
 import { formatDate, getErrorMessage } from '../../utils/helpers';
 import PageHeader from '../../components/common/PageHeader';
 import DataTable from '../../components/common/DataTable';
@@ -88,6 +89,7 @@ const CreateRequisitionModal = ({ isOpen, onClose, onSuccess, categories, editin
             setForm(BLANK_REQ_FORM);
         }
         setFiles([]);
+        if (isOpen && !editingRecord) taskStarted('request');
     }, [editingRecord, isOpen]);
 
     // v1.81.0 — unfinished input kept and put back (attached files are not kept)

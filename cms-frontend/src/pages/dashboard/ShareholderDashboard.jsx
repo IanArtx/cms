@@ -152,8 +152,8 @@ const PendingPledgeBanner = ({ due, count }) => {
                 <p className={`text-xs mt-0.5 ${due.overdue ? 'text-red-700' : 'text-amber-700'}`}>
                     {due.currency_code} {parseFloat(due.owed).toLocaleString('en-US', { maximumFractionDigits: 2 })} still owed.
                     {' '}{due.overdue ? 'The deadline was' : 'Pay by'} <strong>{formatDate(due.deadline)}</strong>
-                    {due.iteration === 2
-                        ? ' (no late fine in round 2).'
+                    {due.fined_if_late === false
+                        ? ' (no late fine applies).'
                         : due.higher_fine_from
                             ? `${due.overdue ? '' : ' to avoid a late fine'}; the higher late fine applies from ${formatDate(due.higher_fine_from)}.`
                             : '.'}

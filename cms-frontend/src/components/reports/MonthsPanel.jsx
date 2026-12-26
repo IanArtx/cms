@@ -122,7 +122,7 @@ const MonthsPanel = () => {
                                 <>
                                     <label className="label" htmlFor="month-close-note">Note (optional)</label>
                                     <input id="month-close-note" className="input text-sm" value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. bank statement reconciled" />
-                                    <button type="button" className="btn-primary w-full inline-flex items-center justify-center gap-2" disabled={busy || !next.canClose}
+                                    <button data-review-submit type="button" className="btn-primary w-full inline-flex items-center justify-center gap-2" disabled={busy || !next.canClose}
                                         onClick={() => run(() => reportsAPI.closeMonth(next.month, { note: note.trim() || undefined }))}>
                                         <LockClosedIcon className="h-5 w-5" />Close {next.label}
                                     </button>

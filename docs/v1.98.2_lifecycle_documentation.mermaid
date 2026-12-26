@@ -1,0 +1,23 @@
+%% v1.98.2 — documentation of a project, capital goal, investment or fund
+flowchart TD
+    R["Project · Capital goal · Investment · Fund"] --> O["Open the documentation<br/>(any time, as it stands now)"]
+    O --> P[Print or save as PDF]
+    R --> K["Keep a copy<br/>filed in Documents, never changes"]
+    R --> E{"Completed, cancelled,<br/>terminated or closed?"}
+    E -- yes --> F["Final documentation filed by the system<br/>right after the change, or that night"]
+    F --> T[Creator, responsible person and<br/>whoever ended it are told]
+    F --> G{Later}
+    G -- "opened again" --> A["Final one put aside<br/>Documents › Not in use"]
+    A --> R
+    G -- "figures changed" --> N["Page says so;<br/>a manager files a new final, with a reason"]
+    N --> A2[Earlier final put aside]
+    G -- nothing --> S[It stands]
+
+    subgraph Same source as the pages
+        D1[The page's own figures] --> B[build]
+        D2[Records check] --> B
+        D3[Audit log and documents] --> B
+    end
+    B --> O
+    B --> K
+    B --> F

@@ -93,8 +93,12 @@ export const MyPledgesPanel = ({ onChanged = null }) => {
                 const reserved = parseFloat(row.reserved_amount || 0);
                 return (
                     <div className="text-sm">
-                        {row.source_pledge_id
-                            ? <span className="text-gray-900">{formatNumber(row.pledged_amount)} {row.currency_code}<span className="block text-[11px] text-gray-400">asked from your reserve</span></span>
+                        {row.reserve_in_pledge
+                            // v1.97.0 — a month before v1.93: the reserve was asked for under the rule of the time, inside this pledge
+                            ? <span className="text-gray-900">{formatNumber(row.pledged_amount)} → <span className="font-medium">{formatNumber(row.pledged_amount - reserved)} {row.currency_code}</span>
+                                <span className="block text-[11px] text-gray-500 whitespace-normal max-w-[13rem]">+ {formatNumber(reserved)} reserve called (before v1.93) — {formatNumber(row.pledged_amount)} owed in all</span></span>
+                        : row.source_pledge_id
+                            ? <span className="text-gray-900">{formatNumber(row.pledged_amount)} {row.currency_code}<span className="block text-[11px] text-gray-400">you confirmed it in round 2</span></span>
                             : row.allocated_from_earlier
                                 ? <span className="text-gray-900">{formatNumber(row.pledged_amount)} {row.currency_code}<span className="block text-[11px] text-gray-400">earlier money put on this month</span></span>
                                 : <>
@@ -104,8 +108,9 @@ export const MyPledgesPanel = ({ onChanged = null }) => {
                                         <span className="block text-[11px] text-gray-500 whitespace-normal max-w-[13rem]">
                                             {formatNumber(reserved)} reserved for round 2 —{' '}
                                             {row.reserve_status === 'HELD' ? 'only asked for if the month falls short'
-                                                : row.reserve_status === 'CALLED' ? `${formatNumber(row.reserve_called_amount)} asked for in round 2`
-                                                    : 'not needed'}
+                                                : row.reserve_status === 'CALLED' ? `${formatNumber(row.reserve_called_amount)} confirmed in round 2`
+                                                    : row.reserve_status === 'DROPPED' ? 'dropped (you could not give it, or did not answer)'
+                                                        : 'not needed'}
                                         </span>
                                     )}
                                 </>}
@@ -210,8 +215,8 @@ export const MyPledgesPanel = ({ onChanged = null }) => {
                                     </p>
                                     <p className="text-xs text-gray-400">
                                         {call.iteration === 1
-                                            ? `Equal share: ${formatNumber(call.baseline)} ${call.currency_code} (accepted at once; anything above is reserved for round 2) — due ${formatDate(call.iteration1_deadline)}`
-                                            : `Remaining balance call — due ${formatDate(call.iteration2_deadline)}, no late fine applies`}
+                                            ? `Equal share: ${formatNumber(call.baseline)} ${call.currency_code} (accepted at once; anything above is reserved for round 2) — due ${formatDate(call.iteration1_deadline)}${call.fined_if_late === false ? ', no late fine applies' : ''}`
+                                            : `Remaining balance call — due ${formatDate(call.iteration2_deadline)}${call.fined_if_late ? '' : ', no late fine applies'}`}
                                     </p>
                                 </div>
                                 <button onClick={() => setPledgeTarget(call)} className="btn-primary text-sm flex-shrink-0">
@@ -224,8 +229,8 @@ export const MyPledgesPanel = ({ onChanged = null }) => {
                 {!loading && waitingCalls.length > 0 && (
                     <div className="mt-4 pt-4 border-t border-gray-100">
                         <p className="text-xs text-gray-400 mb-2">
-                            In round 2 (nobody pledges again — what is still short is asked of the members who reserved
-                            something above the equal share in round 1; if part of your reserve is needed it appears in your pledges below):
+                            In round 2 (nobody pledges again — each member who reserved something above the equal share in round 1 is
+                            asked to confirm, change or drop it; the question is in your To do list, and what you confirm appears in your pledges below):
                         </p>
                         <div className="flex flex-wrap gap-2">
                             {waitingCalls.map(call => (

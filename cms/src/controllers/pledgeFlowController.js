@@ -171,7 +171,9 @@ const confirmClaim = asyncHandler(async (req, res) => {
         });
         return r;
     });
-    sendSuccess(res, result, result.isLate
+    sendSuccess(res, result, result.isLate && !result.fine
+        ? `Payment recorded — ${result.daysLate} day(s) late. No late fine applies.` // v1.98.1
+        : result.isLate
         ? `Payment recorded — ${result.daysLate} day(s) late, a ${result.fine.percentage}% fine (${fmt(result.fine.amount)}) was assigned. It can be pardoned under Fines.`
         : 'Payment recorded and shares issued.');
 });
@@ -217,7 +219,7 @@ const memberOpenPledges = asyncHandler(async (req, res) => {
         JOIN   currencies cur ON cur.id = p.currency_id
         JOIN   references_registry rr ON rr.id = p.reference_id
         WHERE  p.user_id = $1 AND p.status IN ('PENDING', 'PARTIAL') AND p.pledged_amount > p.amount_settled
-        AND    COALESCE(p.is_system_generated, FALSE) = FALSE AND g.status <> 'CANCELLED'
+        AND    COALESCE(p.is_system_generated, FALSE) = FALSE AND g.status NOT IN ('CANCELLED', 'PROPOSED', 'REJECTED')
         ORDER  BY mc.period, p.iteration`, [userId]);
     sendSuccess(res, r.rows);
 });
@@ -465,7 +467,38 @@ const pardonFine = asyncHandler(async (req, res) => {
     sendSuccess(res, { id }, `Fine ${out.f.reference_code} pardoned. It stays on record as pardoned, with your reason.`);
 });
 
+// ============================================================
+// v1.97.0 — ROUND 2: each reserve is asked; the member confirms,
+// changes or drops it. Goal information is visible to every member.
+// ============================================================
+const myReserveRequests = asyncHandler(async (req, res) => {
+    const rows = await callService.getMyReserveRequests({ query }, req.user.id);
+    sendSuccess(res, { requests: rows });
+});
+const reserveRequest = asyncHandler(async (req, res) => {
+    const out = await callService.getReserveRequest({ query }, parseInt(req.params.id, 10));
+    out.mine = out.user_id === req.user.id;
+    sendSuccess(res, out);
+});
+const answerReserve = asyncHandler(async (req, res) => {
+    const out = await withTransaction(async (client) => callService.answerReserveRequest(client, {
+        requestId: parseInt(req.params.id, 10), userId: req.user.id,
+        answer: String(req.body.answer || '').toUpperCase(), amount: req.body.amount, note: req.body.note,
+    }));
+    sendSuccess(res, out, out.message || 'Answer saved');
+});
+const callReserveRequests = asyncHandler(async (req, res) => {
+    sendSuccess(res, await callService.getCallReserveRequests({ query }, parseInt(req.params.id, 10)));
+});
+const setRound2Fines = asyncHandler(async (req, res) => {
+    const out = await withTransaction(async (client) => callService.setRound2Fines(client, {
+        goalId: parseInt(req.params.id, 10), enabled: !!req.body.enabled, reason: req.body.reason, userId: req.user.id,
+    }));
+    sendSuccess(res, out, `Round-2 fines turned ${out.round2_fines_enabled ? 'on' : 'off'}`);
+});
+
 module.exports = {
     submitClaim, withdrawClaim, listClaims, confirmClaim, declineClaim, memberOpenPledges,
     allocationOptions, allocate, pardonFine, METHODS,
+    myReserveRequests, reserveRequest, answerReserve, callReserveRequests, setRound2Fines, // v1.97.0
 };

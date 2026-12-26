@@ -1,0 +1,15 @@
+%% v1.98.1 — late fines on capital goals: when is a late payment fined?
+flowchart TD
+    A["A pledge payment is recorded<br/>dated after its deadline"] --> B["Marked late, with the days<br/>(always)"]
+    B --> C{"Settings: late fines<br/>on for capital goals?"}
+    C -- off --> N[No fine]
+    C -- on --> D{"This goal:<br/>late fines on?"}
+    D -- off --> N
+    D -- on --> E{Which round?}
+    E -- round 1 --> F["Fined by the rules<br/>(lower rate in the grace days, then the higher)"]
+    E -- round 2 --> G{"This goal:<br/>round-2 fines on?"}
+    G -- off --> N
+    G -- on --> F
+
+    H["Company switch: Treasury or Admin,<br/>with a reason, members told"] -.-> C
+    I["Goal switch: asked for with a reason,<br/>one Director approves"] -.-> D

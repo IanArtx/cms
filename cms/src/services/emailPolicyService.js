@@ -52,6 +52,7 @@ const KINDS = [
     { key: 'TAX', label: 'Tax', prefixes: ['TAX_'], description: 'Tax deadlines and tax-agent status.' },
     { key: 'AUDIT', label: 'Audit', prefixes: ['AUDIT_'], description: 'Auditor access, submissions and reports.' },
     { key: 'REPORTS', label: 'Monthly reports', types: ['MONTHLY_REPORT', 'MONTHLY_REPORT_SENT', 'PERSONAL_REPORT', 'PERSONAL_REPORT_SENT'], description: 'The company report and your personal report each month (with the PDF).' },
+    { key: 'STATISTICS', label: 'Budget and figures to look at', prefixes: ['STATISTICS_', 'BUDGET_'], description: 'Unusual figures (at once or each Monday) and the yearly budget.' }, // v1.99.0
     { key: 'ANNOUNCEMENTS', label: 'Announcements to all members', types: ['GENERAL_ANNOUNCEMENT'], description: 'Messages sent to everyone from Reports › Email all members.' },
     { key: 'ACCESS', label: 'New accounts and access requests', types: ['NEW_REGISTRATION', 'ROLE_REQUEST'], description: 'People asking for access (sent to Admins).' },
     { key: 'DOCUMENTS', label: 'Documents and signatures', prefixes: ['DOCUMENT'], description: 'Documents to approve or sign.' },

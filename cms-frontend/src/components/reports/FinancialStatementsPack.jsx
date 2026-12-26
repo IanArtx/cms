@@ -247,7 +247,7 @@ const NotesEditor = ({ pack, onSaved }) => {
             ))}
             {pack.can.edit && (
                 <div className="sticky bottom-3 flex justify-end">
-                    <button type="button" className="btn-primary shadow-lg" disabled={!dirty || busy} onClick={save}>
+                    <button data-review-submit type="button" className="btn-primary shadow-lg" disabled={!dirty || busy} onClick={save}>
                         {busy ? 'Saving…' : dirty ? `Save ${Object.keys(drafts).length} change${Object.keys(drafts).length === 1 ? '' : 's'}` : 'No changes'}
                     </button>
                 </div>
@@ -382,7 +382,7 @@ const Settings = ({ pack, glAccounts, onSaved }) => {
                 <p className="text-xs text-gray-500">Company name, registration number, TIN and addresses come from Settings › Company.</p>
                 {error && <ErrorMessage message={error} onDismiss={() => setError(null)} />}
                 {notice && <div className="bg-green-50 border border-green-200 text-green-700 text-sm rounded-lg p-3">{notice}</div>}
-                {!ro && <div className="flex justify-end"><button type="button" className="btn-primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save settings'}</button></div>}
+                {!ro && <div className="flex justify-end"><button data-review-submit type="button" className="btn-primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save settings'}</button></div>}
             </section>
         </div>
     );

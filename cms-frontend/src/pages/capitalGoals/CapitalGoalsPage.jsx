@@ -23,6 +23,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { capitalGoalsAPI, capitalGoalCallsAPI, accountsAPI } from '../../api/endpoints';
+import GoalsHub from './GoalsHub'; // v1.96.0
 import { formatDate, getErrorMessage } from '../../utils/helpers';
 import PageHeader from '../../components/common/PageHeader';
 import DataTable from '../../components/common/DataTable';
@@ -32,6 +33,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useTabParam } from '../../hooks/useTabParam';
 import { MyPledgesPanel } from './MyCapitalCallsPage';
 import { GoalCard, OwedList, PledgeModal, pledgeTargetFor, money, periodLabel, StatTile } from './capitalGoalUi';
+import { PendingChanges } from './GoalChanges'; // v1.98.0
 import { BLANK_TIE, InvestmentTieFields, tiePayload, useTieOptions } from './GoalInvestmentPanel';
 import {
     PlusIcon, HandRaisedIcon, CheckBadgeIcon, ScaleIcon, BanknotesIcon, FlagIcon, Cog6ToothIcon,
@@ -50,6 +52,7 @@ const BLANK_FORM = {
     // server, i.e. every month live — no behaviour change unless
     // explicitly set).
     effective_from: '',
+    fines_enabled: true, // v1.98.1
 };
 
 // ============================================================
@@ -81,6 +84,7 @@ const CreateGoalModal = ({ isOpen, onClose, onSuccess, currencies, fineSettings 
                 fiscal_year: parseInt(form.fiscal_year),
                 call_deadline_day: parseInt(form.call_deadline_day),
                 effective_from: form.effective_from || undefined,
+                fines_enabled: form.fines_enabled,
                 ...(form.goal_type === 'SECONDARY' ? tiePayload(tie) : {}),
             });
             onSuccess();
@@ -114,9 +118,9 @@ const CreateGoalModal = ({ isOpen, onClose, onSuccess, currencies, fineSettings 
                 <div className="relative bg-white rounded-xl shadow-xl max-w-lg w-full p-6">
                     <h2 className="text-lg font-semibold text-gray-900 mb-1">New Capital Goal</h2>
                     <p className="text-sm text-gray-400 mb-4">
-                        A target amount of shareholder capital to raise over a date range. The system splits it
-                        evenly into monthly calls that shareholders pledge against ("call on shares") — a Treasurer
-                        approves each pledge as it's paid, which is what actually counts toward progress here.
+                        An amount of capital to raise between two dates, split evenly into months that members
+                        pledge for. You propose it here; a Director checks every detail and approves it before
+                        anyone can pledge.
                     </p>
                     {error && (
                         <div className="mb-4">
@@ -197,9 +201,9 @@ const CreateGoalModal = ({ isOpen, onClose, onSuccess, currencies, fineSettings 
                                 min="1" max="28" required />
                             <p className="text-xs text-gray-400 mt-1">
                                 The day of each month pledges are due by (1–28, so it applies safely to every
-                                month including February). A shareholder who settles their pledge late is fined
+                                month including February).{form.fines_enabled && (!fineSettings || fineSettings.fines_enabled !== false) && (<> A shareholder who settles their pledge late is fined
                                 {` ${fineSettings ? fineSettings.fine_percentage_within_grace : 5}% if within ${fineSettings ? fineSettings.grace_days : 7} days of this deadline, ${fineSettings ? fineSettings.fine_percentage_after_grace : 10}% after that`}
-                                {' '}(set by an Admin under Settings → Capital Goals).
+                                {' '}(set by an Admin under Settings → Capital Goals).</>)}
                             </p>
                         </div>
                         <div>
@@ -216,20 +220,29 @@ const CreateGoalModal = ({ isOpen, onClose, onSuccess, currencies, fineSettings 
                                 gets fined for those earlier months.
                             </p>
                         </div>
+                        <label className="flex items-start gap-3 text-sm text-gray-900 min-h-[44px]">
+                            <input type="checkbox" className="mt-1" checked={form.fines_enabled}
+                                onChange={e => { const on = e.target.checked; setForm(p => ({ ...p, fines_enabled: on })); }} />
+                            <span>Late fines apply to this goal
+                                <span className="block text-xs text-gray-500">{fineSettings && fineSettings.fines_enabled === false
+                                    ? 'Late fines are switched off for every goal in Settings, so none apply until they are switched on there.'
+                                    : 'Untick it for a goal without fines. A late payment is then only marked as late.'}</span>
+                            </span>
+                        </label>
                         {form.goal_type === 'SECONDARY' && (
                             <InvestmentTieFields value={tie} onChange={setTie}
                                 investments={tieOptions.investments} accounts={tieOptions.accounts}
                                 canCreate={hasPermission('INVESTMENT_CREATE')} />
                         )}
                         {monthlyPreview && (
-                            <p className="text-xs text-gray-400 bg-gray-50 rounded-lg px-3 py-2">
+                            <p data-review-note className="text-xs text-gray-400 bg-gray-50 rounded-lg px-3 py-2">
                                 ≈ {monthlyPreview} expected per month over this range
                             </p>
                         )}
                         <div className="flex justify-end gap-3 pt-2">
                             <button type="button" onClick={onClose} className="btn-secondary">Cancel</button>
                             <button type="submit" disabled={loading} className="btn-primary">
-                                {loading ? 'Saving...' : 'Create Goal'}
+                                {loading ? 'Sending...' : 'Propose goal'}
                             </button>
                         </div>
                     </form>
@@ -372,7 +385,7 @@ const GoalsListPanel = ({ reloadKey }) => {
             <div className="card mb-4 flex flex-wrap gap-x-6 gap-y-3">
                 <div className="flex gap-2 flex-wrap items-center">
                     <span className="text-xs text-gray-400 mr-1">Status</span>
-                    {['', 'ACTIVE', 'COMPLETED', 'CANCELLED'].map(s => (
+                    {['', 'PROPOSED', 'ACTIVE', 'COMPLETED', 'CANCELLED', 'REJECTED'].map(s => (
                         <button key={s}
                             onClick={() => { setStatusFilter(s); setPage(1); }}
                             className={`chip-filter ${statusFilter === s ? 'chip-filter-active' : ''}`}>
@@ -454,8 +467,8 @@ const OverviewPanel = ({ overview, onPledge, onTab, canManage }) => {
                         sub={approvals.count ? 'see the Approvals tab' : 'queue is empty'} tone={approvals.count ? 'warn' : 'good'} />
                 ) : (
                     <StatTile label="Late fines" icon={ScaleIcon}
-                        value={overview.fines ? `${overview.fines.within_grace_pct}% / ${overview.fines.after_grace_pct}%` : '—'}
-                        sub={`within / after ${overview.grace_days} days late`} />
+                        value={!overview.fines ? '—' : overview.fines.enabled === false ? 'Off' : `${overview.fines.within_grace_pct}% / ${overview.fines.after_grace_pct}%`}
+                        sub={overview.fines && overview.fines.enabled === false ? 'no goal charges late fines' : `within / after ${overview.grace_days} days late`} />
                 )}
             </div>
 
@@ -600,6 +613,9 @@ const RulesPanel = ({ overview, isAdmin }) => {
                 <li><strong>A goal</strong> is an amount of capital to raise between two dates. Each fiscal year has one
                     <em> primary</em> goal (the year's general capital) and may have any number of <em>secondary</em> goals —
                     a secondary goal can raise money for one particular investment.</li>
+                <li><strong>Approval.</strong> A goal starts as a proposal. One Director, never the person who entered it,
+                    approves it before anyone can pledge. Corrections and cancellations are approved the same way. A cancelled
+                    goal is kept as a record and does not stop a new primary goal.</li>
                 <li><strong>Monthly calls.</strong> The target is split evenly into months. Each month every shareholder is
                     asked to pledge — the equal share is shown, but any amount (even zero) is allowed.</li>
                 <li><strong>Accepted and reserved.</strong> A pledge is accepted at once up to the equal share — that is what you
@@ -608,9 +624,15 @@ const RulesPanel = ({ overview, isAdmin }) => {
                 <li><strong>Paying.</strong> Pay into the company account as usual and press <em>I have paid</em> on your pledge;
                     the Treasurer confirms it once the money is seen (or records the payment directly, or picks your pledge when
                     recording your contribution). Only recorded payments count towards the goal.</li>
+                {f.enabled === false ? (
+                    <li><strong>Deadlines and fines.</strong> Late fines are switched off for every goal. A payment after the deadline
+                        is only marked as late.</li>
+                ) : (
                 <li><strong>Deadlines and fines.</strong> A first-round pledge paid after the month's deadline is fined
                     <strong> {f.within_grace_pct ?? 5}%</strong> of the late amount if it is up to {g} days late, and
-                    <strong> {f.after_grace_pct ?? 10}%</strong> after that. Second-round (remaining balance) pledges are never fined.</li>
+                    <strong> {f.after_grace_pct ?? 10}%</strong> after that. An amount confirmed in round 2 is fined only if the goal's page says so. A goal can also have its late
+                    fines switched off; its page shows it.</li>
+                )}
                 <li><strong>Round 2.</strong> If a month is not met by its deadline, what is still short (with any shortfall carried
                     from earlier months) is asked of the members who reserved something, in proportion to their reserves and never
                     more than each one reserved. Nobody pledges again. If the month was met in round 1, the reserves are not needed.</li>
@@ -624,7 +646,7 @@ const RulesPanel = ({ overview, isAdmin }) => {
             </ol>
             {isAdmin && (
                 <Link to="/settings?tab=capital-call-fines" className="btn-secondary inline-flex items-center gap-2">
-                    <Cog6ToothIcon className="h-4 w-4" /> Change the fine rates or switch tracking off
+                    <Cog6ToothIcon className="h-4 w-4" /> Change the fine rates, or switch fines or tracking off
                 </Link>
             )}
         </div>
@@ -666,7 +688,7 @@ const CapitalGoalsPage = () => {
     const owedCount = overview ? overview.me.owed.length : 0;
     const openCount = overview ? overview.me.open_to_pledge : 0;
     const tabs = [
-        { key: 'overview', label: 'Overview' },
+        { key: 'overview', label: 'Goals' }, // v1.96.0 — goals at a glance
         { key: 'goals', label: 'All goals' },
         { key: 'mine', label: 'My pledges', badge: openCount + owedCount || null },
         ...(canManage ? [{ key: 'approvals', label: 'Approvals', badge: overview && overview.approvals ? overview.approvals.count || null : null }] : []),
@@ -709,9 +731,23 @@ const CapitalGoalsPage = () => {
                 ))}
             </div>
 
+            {['overview', 'goals'].includes(tab) && <PendingChanges reloadKey={reloadKey} currencies={currencies} onChanged={changed} />}
             {tab === 'overview' && (overview
-                ? <OverviewPanel overview={overview} canManage={canManage} onTab={setTab}
-                    onPledge={(g) => setPledgeTarget(pledgeTargetFor(g))} />
+                ? (
+                    <>
+                        {/* v1.96.0 — one card per goal, one tap to pledge or pay */}
+                        <GoalsHub overview={overview} />
+                        {canManage && (
+                            <details className="mt-6">
+                                <summary className="cursor-pointer text-sm font-bold py-2" style={{ color: 'var(--cms-primary-text)' }}>All the figures (Treasury)</summary>
+                                <div className="mt-3">
+                                    <OverviewPanel overview={overview} canManage={canManage} onTab={setTab}
+                                        onPledge={(g) => setPledgeTarget(pledgeTargetFor(g))} />
+                                </div>
+                            </details>
+                        )}
+                    </>
+                )
                 : <div className="card text-sm text-gray-400">Loading...</div>)}
             {tab === 'goals' && <GoalsListPanel reloadKey={reloadKey} />}
             {tab === 'mine' && <MyPledgesPanel onChanged={loadOverview} />}

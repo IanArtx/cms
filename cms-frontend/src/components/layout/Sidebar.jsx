@@ -74,7 +74,8 @@ const Sidebar = ({ onLogoutClick }) => {
     const asideRef = useRef(null);
 
     const pathname = location.pathname;
-    const home = visibleItems.find(i => i.group === 'home');
+    // v1.96.0 — Home, To do, My standing and (for officers) the company dashboard
+    const homes = visibleItems.filter(i => i.group === 'home');
     const groups = useMemo(() => NAV_GROUPS
         .map(g => ({ ...g, items: visibleItems.filter(i => i.group === g.id) }))
         .filter(g => g.items.length > 0), [visibleItems]);
@@ -277,7 +278,7 @@ const Sidebar = ({ onLogoutClick }) => {
 
                 <nav data-tour="menu" className={cx('flex-1 overflow-y-auto scrollbar-hidden pb-3', collapsed ? 'px-2' : 'px-3')} aria-label="Pages">
                     <div className="flex flex-col gap-1">
-                        {home && topLink(home)}
+                        {homes.map(h => <span key={h.id} className="contents">{topLink(h)}</span>)}
                     </div>
 
                     {/* Shortcuts */}

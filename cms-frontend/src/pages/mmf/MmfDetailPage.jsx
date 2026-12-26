@@ -6,6 +6,7 @@
 // v1.28.0, Section 4.31.
 // ============================================================
 
+import LifecycleReportCard from '../../components/documents/LifecycleReportCard'; // v1.98.2
 import { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
 import { mmfAPI, categoriesAPI } from '../../api/endpoints';
@@ -598,6 +599,8 @@ const MmfDetailPage = () => {
                     </p>
                 )}
             </div>
+
+            <div className="mt-6"><LifecycleReportCard kind="mmf" id={mmf.id} ended={mmf.status === 'CLOSED'} reloadKey={mmf.status} /></div>
 
             <MoveMoneyModal isOpen={showTopUp} onClose={() => setShowTopUp(false)}
                 onSuccess={loadMmf} mmf={mmf} categories={categories} mode="topup" />

@@ -23,13 +23,13 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
+import { fmtMoney, Ring } from '../../components/home/homeKit'; // v1.96.0
 import { capitalGoalsAPI, capitalGoalCallsAPI, accountsAPI } from '../../api/endpoints';
 import { formatDate, formatDateTime, getErrorMessage } from '../../utils/helpers';
 import PageHeader from '../../components/common/PageHeader';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorMessage from '../../components/common/ErrorMessage';
 import StatusBadge from '../../components/common/StatusBadge';
-import ConfirmModal from '../../components/common/ConfirmModal';
 import { useAuth } from '../../contexts/AuthContext';
 import { useConfirm } from '../../contexts/ConfirmContext';
 import { compactNumber, useChartTheme } from '../../hooks/useChartTheme';
@@ -40,6 +40,8 @@ import {
     GoalCard, PledgeModal, pledgeTargetFor, money, pct, periodLabel, StatTile, ProgressBar, MemberStatus,
 } from './capitalGoalUi';
 import GoalInvestmentPanel from './GoalInvestmentPanel';
+import { CancelGoalModal, EditGoalModal, GoalChanges } from './GoalChanges'; // v1.98.0
+import LifecycleReportCard from '../../components/documents/LifecycleReportCard'; // v1.98.2
 import {
     PencilIcon, XMarkIcon, FlagIcon, TrophyIcon, BoltIcon, HandRaisedIcon, UsersIcon, ChartBarIcon,
     ClockIcon, BanknotesIcon, ArrowsRightLeftIcon, BriefcaseIcon, ExclamationTriangleIcon, CheckCircleIcon,
@@ -48,136 +50,6 @@ import {
     LineChart, Line, XAxis, YAxis, CartesianGrid,
     Tooltip, ResponsiveContainer, Legend, BarChart, Bar,
 } from 'recharts';
-
-// ============================================================
-// EDIT GOAL MODAL — same fields as creation, ACTIVE goals only
-// (enforced server-side; this form is only ever opened for one).
-// ============================================================
-const EditGoalModal = ({ isOpen, onClose, onSuccess, goal, currencies }) => {
-    const [form, setForm] = useState(null);
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState(null);
-
-    // v1.43.0 — a call-based goal (goal_type set) has already had its
-    // entire monthly call schedule fixed at creation, possibly with
-    // real pledges/payments against it — the target, currency and
-    // dates can no longer be changed, only title/description.
-    const isCallBased = goal && goal.goal_type != null;
-
-    useEffect(() => {
-        if (isOpen && goal) {
-            setForm({
-                title: goal.title,
-                description: goal.description || '',
-                target_amount: goal.target_amount,
-                currency_id: goal.currency_id,
-                start_date: goal.start_date.slice(0, 10),
-                end_date: goal.end_date.slice(0, 10),
-            });
-        }
-    }, [isOpen, goal]);
-
-    if (!isOpen || !form) return null;
-
-    const handleSubmit = async (e) => {
-        e.preventDefault();
-        setLoading(true);
-        setError(null);
-        try {
-            await capitalGoalsAPI.update(goal.id, isCallBased ? {
-                title: form.title,
-                description: form.description || undefined,
-            } : {
-                title: form.title,
-                description: form.description || undefined,
-                target_amount: parseFloat(form.target_amount),
-                currency_id: form.currency_id,
-                start_date: form.start_date,
-                end_date: form.end_date,
-            });
-            onSuccess();
-            onClose();
-        } catch (err) {
-            setError(getErrorMessage(err));
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    return (
-        <div className="fixed inset-0 z-50 overflow-y-auto">
-            <div className="fixed inset-0 bg-black bg-opacity-40" onClick={onClose} />
-            <div className="flex min-h-full items-center justify-center p-4">
-                <div className="relative bg-white rounded-xl shadow-xl max-w-lg w-full p-6">
-                    <h2 className="text-lg font-semibold text-gray-900 mb-1">Edit Capital Goal</h2>
-                    {isCallBased && (
-                        <p className="text-sm text-gray-400 mb-4">
-                            This goal's monthly call schedule is already generated — the target amount, currency
-                            and date range can no longer be changed. Only the title and description are editable.
-                        </p>
-                    )}
-                    {error && (
-                        <div className="mb-4">
-                            <ErrorMessage message={error} onDismiss={() => setError(null)} />
-                        </div>
-                    )}
-                    <form onSubmit={handleSubmit} className="space-y-4">
-                        <div>
-                            <label className="label">Title *</label>
-                            <input type="text" className="input" value={form.title}
-                                onChange={e => setForm(p => ({ ...p, title: e.target.value }))} required />
-                        </div>
-                        <div>
-                            <label className="label">Description</label>
-                            <textarea className="input" rows={2} value={form.description}
-                                onChange={e => setForm(p => ({ ...p, description: e.target.value }))} />
-                        </div>
-                        {!isCallBased && (
-                            <>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                    <div>
-                                        <label className="label">Target Amount *</label>
-                                        <input type="number" className="input" value={form.target_amount}
-                                            onChange={e => setForm(p => ({ ...p, target_amount: e.target.value }))}
-                                            min="0.01" step="0.01" required />
-                                    </div>
-                                    <div>
-                                        <label className="label">Currency *</label>
-                                        <select className="input" value={form.currency_id}
-                                            onChange={e => setForm(p => ({ ...p, currency_id: e.target.value }))} required>
-                                            {currencies.map(c => (
-                                                <option key={c.id} value={c.id}>{c.code} — {c.name}</option>
-                                            ))}
-                                        </select>
-                                    </div>
-                                </div>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                    <div>
-                                        <label className="label">Start Date *</label>
-                                        <input type="date" className="input" value={form.start_date}
-                                            onChange={e => setForm(p => ({ ...p, start_date: e.target.value }))} required />
-                                    </div>
-                                    <div>
-                                        <label className="label">End Date *</label>
-                                        <input type="date" className="input" value={form.end_date}
-                                            min={form.start_date}
-                                            onChange={e => setForm(p => ({ ...p, end_date: e.target.value }))} required />
-                                    </div>
-                                </div>
-                            </>
-                        )}
-                        <div className="flex justify-end gap-3 pt-2">
-                            <button type="button" onClick={onClose} className="btn-secondary">Cancel</button>
-                            <button type="submit" disabled={loading} className="btn-primary">
-                                {loading ? 'Saving...' : 'Save Changes'}
-                            </button>
-                        </div>
-                    </form>
-                </div>
-            </div>
-        </div>
-    );
-};
 
 // ============================================================
 // ACTIVATE CALL SCHEDULE MODAL (v1.48.0)
@@ -1084,6 +956,74 @@ const ActivityPanel = ({ goalId }) => {
 };
 
 // ============================================================
+// v1.97.0 — ROUND-2 FINES on this goal: off by default; when on, a
+// confirmed round-2 amount paid after the round-2 deadline is fined with
+// the round-1 grace days and rates. Everyone sees the setting; the
+// Treasurer / Assistant Treasurer / Admin change it, with a reason.
+// ============================================================
+const Round2FinesCard = ({ goal, canManage, onChanged }) => {
+    const [open, setOpen] = useState(false);
+    const [reason, setReason] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [err, setErr] = useState(null);
+    const on = !!goal.round2_fines_enabled;
+    const save = async () => {
+        setBusy(true); setErr(null);
+        try {
+            await capitalGoalCallsAPI.setRound2Fines(goal.id, { enabled: !on, reason: reason.trim() });
+            setOpen(false); setReason(''); onChanged();
+        } catch (e) { setErr(getErrorMessage(e)); } finally { setBusy(false); }
+    };
+    return (
+        <div className="card !p-4 mb-4">
+            <div className="flex items-start justify-between gap-3 flex-wrap">
+                <div>
+                    <p className="text-sm font-semibold text-gray-900">Round 2: late fines {on ? 'on' : 'off'}</p>
+                    <p className="text-xs text-gray-500 mt-0.5">
+                        {on ? 'A round-2 amount a member confirmed and paid after the round-2 deadline is fined with the same grace days and rates as round 1.'
+                            : 'A round-2 amount a member confirmed is owed, but no late fine is charged on it.'}
+                    </p>
+                </div>
+                {canManage && !open && <button type="button" className="btn-secondary !py-1.5 text-sm" onClick={() => setOpen(true)}>{on ? 'Turn off' : 'Turn on'}</button>}
+            </div>
+            {open && (
+                <div className="mt-3 flex gap-2 flex-wrap items-end">
+                    <div className="flex-1 min-w-[14rem]">
+                        <label className="label" htmlFor="r2f-reason">Reason</label>
+                        <input id="r2f-reason" className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. agreed at the AGM" />
+                    </div>
+                    <button type="button" className="btn-primary" disabled={busy || reason.trim().length < 3} onClick={save}>{busy ? 'Saving…' : on ? 'Turn round-2 fines off' : 'Turn round-2 fines on'}</button>
+                    <button type="button" className="btn-secondary" onClick={() => { setOpen(false); setErr(null); }}>Cancel</button>
+                </div>
+            )}
+            {err && <p className="text-sm text-red-600 mt-2">{err}</p>}
+        </div>
+    );
+};
+
+// ============================================================
+// v1.98.1 — LATE FINES on this goal: the company switch (Settings) first,
+// then the goal's own, changed like any other change (a Director approves).
+// ============================================================
+const LateFinesCard = ({ goal, canManage, onChange }) => {
+    const company = goal.company_fines_enabled !== false;
+    const own = goal.fines_enabled !== false;
+    return (
+        <div className="card !p-4 mb-4 flex items-start justify-between gap-3 flex-wrap">
+            <div className="flex-1 min-w-[14rem]">
+                <p className="text-sm font-semibold text-gray-900">Late fines {company && own ? 'on' : 'off'}</p>
+                <p className="text-xs text-gray-500 mt-0.5">
+                    {!company ? 'Late fines are switched off for every capital goal in Settings. A payment after the deadline is only marked as late.'
+                        : own ? 'A round-1 payment recorded after the deadline is fined by the rules.'
+                            : 'This goal charges no late fines, in round 1 or round 2. A payment after the deadline is only marked as late.'}
+                </p>
+            </div>
+            {canManage && company && <button type="button" className="btn-secondary !py-1.5 text-sm" onClick={onChange}>Change</button>}
+        </div>
+    );
+};
+
+// ============================================================
 // MAIN DETAIL PAGE
 // ============================================================
 const CapitalGoalDetailPage = () => {
@@ -1164,19 +1104,6 @@ const CapitalGoalDetailPage = () => {
     const needsActivation = goal && goal.status === 'ACTIVE' &&
         (!isCallBased || (isCallBased && callsChecked && monthlyCalls.length === 0));
 
-    const handleCancel = async () => {
-        setActionLoading(true);
-        try {
-            await capitalGoalsAPI.cancel(id, {});
-            setShowCancelConfirm(false);
-            loadGoal();
-        } catch (err) {
-            setError(getErrorMessage(err));
-        } finally {
-            setActionLoading(false);
-        }
-    };
-
     const handleComplete = async () => {
         const ok = await confirm({
             title: 'Complete Capital Goal',
@@ -1222,9 +1149,9 @@ const CapitalGoalDetailPage = () => {
                         <StatusBadge status={goal.status} />
                         {goal.status === 'ACTIVE' && <StatusBadge status={goal.progress_status} />}
                         {glance && glance.current_call && glance.current_call.can_pledge && (
-                            <button type="button" onClick={() => setPledgeTarget(pledgeTargetFor(glance))} className="btn-primary flex items-center gap-2">
+                            <Link to={`/capital-goals/pledge/${glance.current_call.id}`} className="btn-primary flex items-center gap-2">
                                 <HandRaisedIcon className="h-4 w-4" /> Pledge
-                            </button>
+                            </Link>
                         )}
                     </div>
                 }
@@ -1233,6 +1160,36 @@ const CapitalGoalDetailPage = () => {
             {error && (
                 <div className="mb-4">
                     <ErrorMessage message={error} onDismiss={() => setError(null)} />
+                </div>
+            )}
+
+            {/* v1.96.0 — the goal at a glance: progress, this month, one tap */}
+            {glance && (
+                <div className="grid gap-3 md:grid-cols-2 mb-4">
+                    <div className="hero flex items-center gap-4">
+                        <Ring pct={glance.target_reached ? 100 : glance.percent_of_target} size={84} color="#2dd4bf" track="var(--hero-track)" />
+                        <div className="min-w-0">
+                            <div className="cap" style={{ color: 'var(--hero-mint)' }}>{glance.goal_type === 'PRIMARY' ? 'Primary goal' : 'Secondary goal'}</div>
+                            <div className="num text-[28px] font-extrabold leading-tight">{fmtMoney(glance.currency_code, glance.total_collected, { decimals: 0 })}</div>
+                            <div className="hero-soft text-[13px]">of {fmtMoney(glance.currency_code, glance.target_amount, { decimals: 0 })}{glance.my_paid > 0 ? ` · you paid ${fmtMoney(glance.currency_code, glance.my_paid)}` : ''}</div>
+                            {glance.progress_status && <span className="delta mt-1.5" style={{ background: 'var(--hero-mint-soft)', color: 'var(--hero-mint)' }}>{String(glance.progress_status).replace(/_/g, ' ').toLowerCase()}</span>}
+                        </div>
+                    </div>
+                    {glance.current_call && (() => {
+                        const c = glance.current_call;
+                        return (
+                            <div className="card card-call !p-4 md:!p-5">
+                                <div className="flex justify-between items-center gap-2"><span className="text-base font-extrabold">{periodLabel(c.period)} call</span><span className="delta delta-blue">{c.iteration === 2 ? 'Round 2' : 'Round 1'}</span></div>
+                                <div className="grid grid-cols-3 gap-2 mt-3 text-center">
+                                    <div className="rounded-2xl p-2.5" style={{ background: 'var(--cms-surface-2)' }}><div className="num font-extrabold">{fmtMoney(glance.currency_code, c.monthly_target, { decimals: 0 })}</div><div className="text-[11px]" style={{ color: 'var(--cms-text-muted)' }}>needed</div></div>
+                                    <div className="rounded-2xl p-2.5" style={{ background: 'var(--cms-ok-soft)' }}><div className="num font-extrabold" style={{ color: 'var(--cms-positive)' }}>{fmtMoney(glance.currency_code, c.settled, { decimals: 0 })}</div><div className="text-[11px]" style={{ color: 'var(--cms-text-muted)' }}>paid</div></div>
+                                    <div className="rounded-2xl p-2.5" style={{ background: 'var(--cms-surface-2)' }}><div className="num font-extrabold">{c.paid_in_full}/{c.members}</div><div className="text-[11px]" style={{ color: 'var(--cms-text-muted)' }}>members paid</div></div>
+                                </div>
+                                {c.can_pledge && !c.my_pledge && <Link to={`/capital-goals/pledge/${c.id}?amount=${c.baseline || ''}`} className="btn-primary w-full mt-3">Pledge {c.baseline ? fmtMoney(glance.currency_code, c.baseline) : ''}</Link>}
+                                {c.my_pledge && Number(c.my_pledge.pledged_amount) > Number(c.my_pledge.amount_settled) && <Link to={`/capital-goals/pledge/${c.id}`} className="btn-primary w-full mt-3">Pay {fmtMoney(c.my_pledge.currency_code, Number(c.my_pledge.pledged_amount) - Number(c.my_pledge.amount_settled))}</Link>}
+                            </div>
+                        );
+                    })()}
                 </div>
             )}
 
@@ -1249,12 +1206,37 @@ const CapitalGoalDetailPage = () => {
                 </button>
             )}
 
+            {/* v1.98.0 — proposed, refused or cancelled: say so plainly */}
+            {['PROPOSED', 'REJECTED', 'CANCELLED'].includes(goal.status) && (
+                <div className={`rounded-lg p-4 mb-4 text-sm ${goal.status === 'PROPOSED' ? 'bg-violet-50 text-violet-900' : goal.status === 'REJECTED' ? 'bg-red-50 text-red-800' : 'bg-gray-100 text-gray-800'}`}>
+                    <p className="font-semibold">
+                        {goal.status === 'PROPOSED' ? 'Waiting for a Director. Nobody can pledge yet.'
+                            : goal.status === 'REJECTED' ? 'A Director refused this goal. It can be corrected and proposed again.'
+                                : goal.entered_by_mistake ? 'Entered by mistake and cancelled. Kept as a record only.' : 'Cancelled. Kept as a record only.'}
+                    </p>
+                    {goal.status === 'CANCELLED' && (
+                        <p className="mt-1">
+                            {goal.cancel_reason ? `Reason: ${goal.cancel_reason}. ` : ''}
+                            {goal.cancelled_with_money ? 'What it had collected stays recorded with it.' : goal.cancelled_with_money === false ? 'It had collected nothing.' : ''}
+                            {goal.goal_type === 'PRIMARY' ? ` It does not count as the primary goal of ${goal.fiscal_year}.` : ''}
+                        </p>
+                    )}
+                </div>
+            )}
+            <GoalChanges goal={goal} reloadKey={reloadKey} currencies={currencies} onChanged={refreshAll} />
+            {canManage && ['PROPOSED', 'REJECTED'].includes(goal.status) && (
+                <div className="flex flex-wrap gap-3 mb-4">
+                    <button onClick={() => setShowEdit(true)} className="btn-secondary flex items-center gap-2"><PencilIcon className="h-4 w-4" /> Correct it</button>
+                    <button onClick={() => setShowCancelConfirm(true)} className="btn-secondary flex items-center gap-2 text-red-600"><XMarkIcon className="h-4 w-4" /> Withdraw proposal</button>
+                </div>
+            )}
+
             {/* Actions */}
             {canManage && goal.status === 'ACTIVE' && (
                 <div className="flex flex-wrap gap-3 mb-4">
                     <button onClick={() => setShowEdit(true)} className="btn-secondary flex items-center gap-2">
                         <PencilIcon className="h-4 w-4" />
-                        Edit
+                        Correct or change
                     </button>
                     {needsActivation && (
                         <button onClick={() => setShowActivate(true)} className="btn-primary flex items-center gap-2">
@@ -1273,6 +1255,13 @@ const CapitalGoalDetailPage = () => {
                         Cancel Goal
                     </button>
                 </div>
+            )}
+
+            {goal.fines_enabled !== undefined && goal.goal_type && goal.status === 'ACTIVE' && (
+                <LateFinesCard goal={goal} canManage={canManage} onChange={() => setShowEdit(true)} />
+            )}
+            {goal.round2_fines_enabled !== undefined && goal.status === 'ACTIVE' && goal.fines_enabled !== false && goal.company_fines_enabled !== false && (
+                <Round2FinesCard goal={goal} canManage={canManage} onChanged={loadGoal} />
             )}
 
             {/* v1.48.0 — no shareholder can pledge into this goal at all
@@ -1309,6 +1298,9 @@ const CapitalGoalDetailPage = () => {
                 <SummaryPanel goal={goal} insights={insights} glance={glance} stats={isCallBased ? stats : null}
                     onTab={setTab} onPledge={(g) => setPledgeTarget(pledgeTargetFor(g))} />
             )}
+            {activeTab === 'summary' && (
+                <div className="mt-6"><LifecycleReportCard kind="capital-goal" id={goal.id} ended={['COMPLETED', 'CANCELLED'].includes(goal.status)} reloadKey={`${goal.status}${reloadKey}`} /></div>
+            )}
             {activeTab === 'months' && <MonthsPanel goal={goal} monthlyCalls={monthlyCalls} />}
             {activeTab === 'pledgers' && <PledgersPanel key={reloadKey} goalId={goal.id} />}
             {activeTab === 'contributions' && <ContributionsPanel key={reloadKey} goal={goal} onChanged={refreshAll} />}
@@ -1318,7 +1310,7 @@ const CapitalGoalDetailPage = () => {
             <EditGoalModal
                 isOpen={showEdit}
                 onClose={() => setShowEdit(false)}
-                onSuccess={loadGoal}
+                onSuccess={refreshAll}
                 goal={goal}
                 currencies={currencies}
             />
@@ -1338,16 +1330,7 @@ const CapitalGoalDetailPage = () => {
                 currencies={currencies}
             />
 
-            <ConfirmModal
-                isOpen={showCancelConfirm}
-                title="Cancel this capital goal?"
-                message="This stops tracking progress against it — it won't affect any contributions already recorded."
-                confirmLabel="Cancel Goal"
-                danger
-                loading={actionLoading}
-                onConfirm={handleCancel}
-                onCancel={() => setShowCancelConfirm(false)}
-            />
+            <CancelGoalModal isOpen={showCancelConfirm} onClose={() => setShowCancelConfirm(false)} onSuccess={refreshAll} goal={goal} />
         </div>
     );
 };

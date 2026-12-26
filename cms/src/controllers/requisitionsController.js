@@ -1062,6 +1062,7 @@ const acknowledgeRequisition = asyncHandler(async (req, res) => {
         const releasedOn = q.release_date ? new Date(q.release_date).toISOString().split('T')[0] : null;
         if (releasedOn && receivedDate < releasedOn) throw createError.badRequest(`You cannot have received it before it was released (${releasedOn}).`);
         if (!q.signature_path) throw createError.badRequest('Draw your signature first (your picture › My profile › Signature) — it is printed on the requisition form.');
+        await require('../services/esignConsentService').assertConsent(client, req.user.id); // v1.95.0
 
         await client.query(`
             UPDATE requisitions SET status = 'ACKNOWLEDGED', acknowledged_at = NOW(), acknowledged_date = $2, acknowledgement_note = $3

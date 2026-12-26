@@ -15,6 +15,7 @@ import ErrorMessage from '../../components/common/ErrorMessage';
 import StatusBadge from '../../components/common/StatusBadge';
 import { useAuth } from '../../contexts/AuthContext';
 import RecordDocuments from '../../components/documents/RecordDocuments';
+import LifecycleReportCard from '../../components/documents/LifecycleReportCard'; // v1.98.2
 import ProjectFormModal from './ProjectForm';
 import { SpendBar } from './ProjectsPage';
 import {
@@ -416,6 +417,7 @@ const ProjectDetailPage = () => {
                 <Milestones project={p} canManage={canManage} onChanged={load} />
                 <RecordDocuments recordType="projects" recordId={p.id} title="Project documents" />
             </div>
+            <div className="mt-6"><LifecycleReportCard kind="project" id={p.id} ended={closed} reloadKey={p.updated_at} /></div>
 
             <ProjectFormModal isOpen={modal === 'edit'} project={p} onClose={() => setModal(null)} onSaved={(_, m) => done(m)} />
             {modal === 'status' && <StatusModal project={p} onClose={() => setModal(null)} onDone={done} />}

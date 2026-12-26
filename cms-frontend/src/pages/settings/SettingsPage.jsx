@@ -1702,6 +1702,8 @@ const CapitalCallFinesTab = () => {
     // untouched either way.
     const [trackingEnabled, setTrackingEnabled] = useState(true);
     const [trackingSaving, setTrackingSaving] = useState(false);
+    const [finesOn, setFinesOn] = useState(true); // v1.98.1 — late fines on every capital goal
+    const [finesSaving, setFinesSaving] = useState(false);
     const [trackingError, setTrackingError] = useState(null);
 
     const load = useCallback(async () => {
@@ -1717,7 +1719,10 @@ const CapitalCallFinesTab = () => {
                 fine_percentage_within_grace: data.fine_percentage_within_grace ?? 5,
                 fine_percentage_after_grace: data.fine_percentage_after_grace ?? 10,
                 iteration2_window_days: data.iteration2_window_days ?? 7,
+                reserve_confirm_days: data.reserve_confirm_days ?? 7, // v1.97.0
+                add_more_days: data.add_more_days ?? 3,
             });
+            setFinesOn(data.fines_enabled !== false);
             setTrackingEnabled(trackingRes.data.data.tracking_enabled);
         } catch (err) {
             setError(getErrorMessage(err));
@@ -1755,6 +1760,29 @@ const CapitalCallFinesTab = () => {
         }
     };
 
+    // v1.98.1 — no late fine on any goal while this is off
+    const handleToggleFines = async () => {
+        const next = !finesOn;
+        const reason = await confirm({
+            title: next ? 'Switch late fines on' : 'Switch late fines off',
+            message: next
+                ? 'Late payments recorded from now on are fined again, except on goals that have their own fines off. Payments recorded while fines were off are not fined afterwards. Every shareholder is told.'
+                : 'No capital goal charges a late fine from now on, whatever the goal itself says. Late payments are still marked as late. Fines already given stay; they can be pardoned under Fines. Every shareholder is told.',
+            requireInput: true, inputLabel: 'Reason (at least 5 characters)', confirmLabel: next ? 'Switch on' : 'Switch off', danger: !next,
+        });
+        if (!reason) return;
+        setFinesSaving(true); setError(null); setSuccess(null);
+        try {
+            await capitalGoalsAPI.updateFineSettings({ fines_enabled: next, reason });
+            setFinesOn(next);
+            setSuccess(`Late fines on capital goals are ${next ? 'on' : 'off'}.`);
+        } catch (err) {
+            setError(getErrorMessage(err));
+        } finally {
+            setFinesSaving(false);
+        }
+    };
+
     const handleSubmit = async (e) => {
         e.preventDefault();
         setError(null);
@@ -1766,6 +1794,8 @@ const CapitalCallFinesTab = () => {
                 fine_percentage_within_grace: parseFloat(form.fine_percentage_within_grace),
                 fine_percentage_after_grace: parseFloat(form.fine_percentage_after_grace),
                 iteration2_window_days: parseInt(form.iteration2_window_days),
+                reserve_confirm_days: parseInt(form.reserve_confirm_days, 10) || 7,
+                add_more_days: parseInt(form.add_more_days, 10) || 3,
             });
             setSuccess('Capital call fine settings updated — takes effect on the next late settlement.');
         } catch (err) {
@@ -1824,6 +1854,21 @@ const CapitalCallFinesTab = () => {
                 </div>
             )}
 
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-gray-100 bg-gray-50 px-4 py-3 mb-6">
+                <div>
+                    <p className="text-sm font-medium text-gray-900">Late fines are {finesOn ? 'ON' : 'OFF'} for capital goals</p>
+                    <p className="text-xs text-gray-500 mt-0.5">
+                        {finesOn
+                            ? 'To switch them off for one goal only, open the goal and use "Correct or change".'
+                            : 'No goal charges a late fine. Late payments are only marked as late.'}
+                    </p>
+                </div>
+                <button type="button" onClick={handleToggleFines} disabled={finesSaving} role="switch" aria-checked={finesOn} aria-label="Late fines on capital goals"
+                    className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors ${finesOn ? 'bg-primary-700' : 'bg-gray-300'}`}>
+                    <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${finesOn ? 'translate-x-6' : 'translate-x-1'}`} />
+                </button>
+            </div>
+
             <form onSubmit={handleSubmit} className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
@@ -1841,7 +1886,25 @@ const CapitalCallFinesTab = () => {
                             value={form.iteration2_window_days}
                             onChange={e => setForm(p => ({ ...p, iteration2_window_days: e.target.value }))} />
                         <p className="text-xs text-gray-400 mt-1">
-                            How long the second pledging round stays open
+                            Days to pay a confirmed round-2 amount, counted from the last day to answer
+                        </p>
+                    </div>
+                    <div>
+                        <label className="label">Round 2 — days to answer the reserve question</label>
+                        <input type="number" min="1" max="60" step="1" className="input"
+                            value={form.reserve_confirm_days ?? 7}
+                            onChange={e => setForm(p => ({ ...p, reserve_confirm_days: e.target.value }))} />
+                        <p className="text-xs text-gray-400 mt-1">
+                            Confirm, change or drop; no answer by then = dropped
+                        </p>
+                    </div>
+                    <div>
+                        <label className="label">Round 2 — days to answer "can you add more?"</label>
+                        <input type="number" min="1" max="60" step="1" className="input"
+                            value={form.add_more_days ?? 3}
+                            onChange={e => setForm(p => ({ ...p, add_more_days: e.target.value }))} />
+                        <p className="text-xs text-gray-400 mt-1">
+                            Asked once, optionally, when a month is still short after everyone answered
                         </p>
                     </div>
                     <div>

@@ -161,6 +161,8 @@ const MODULE_CODES = {
     MMF:               'MMF',
     CAPITAL_GOAL:      'CGL',
     PAYMENT_ACK:       'PACK',
+    BUDGET:            'BUD', // v1.99.0
+    LEGAL_DEADLINE:    'LDL', // v1.100.0
 };
 
 // ============================================================

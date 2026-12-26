@@ -240,10 +240,10 @@ export const GENERAL_CHAPTERS = [
                     'Members\' funds › Savings › Pending Approvals — deposits and pool inflows, approved by a Treasurer or Assistant Treasurer other than the one who recorded them.',
                     'Members\' funds › Share capital › Changes — two approvers plus a FINAL resolution.',
                     'Members\' funds › Dividends — declared by one Treasurer, "Approve and Pay" by a different one.',
-                    'Members\' funds › Capital goals › Approvals — pledge payments.',
+                    'Members\' funds › Capital goals › Approvals — pledge payments. New goals, changes to a goal and cancellations wait for one Director, never the person who asked (not even an Admin can do it alone).',
                     'Investments — new investments, loans and grants each have an Approve button for the approver.',
                     'Office › Events — "Approve & Send Notifications".',
-                    'Office › Documents — Approve and Signatures; documents waiting for your signature are under "Pending My Signature".',
+                    'Office › Documents — Approve and Signatures; documents waiting for your signature are under "Pending My Signature". A signed or approved document marked as not in use waits for a Director under "Not in use".',
                 ],
             },
             {
@@ -301,6 +301,43 @@ export const GENERAL_CHAPTERS = [
                     'When you submit the form, the kept copy is removed by itself.',
                     'Attached files cannot be kept — attach them again.',
                     'Nobody else can see your unfinished forms, not even an Admin.',
+                ],
+            },
+        ],
+    },
+    // --------------------------------------------------------
+    {
+        id: 'check-before-saving',
+        title: 'Check before saving: the last look at every form',
+        summary: 'Before anything is recorded, the system shows every field you filled in and asks you to confirm.',
+        sections: [
+            {
+                heading: 'How it works',
+                text: [
+                    'When you click the save button of any form, a page called "Check before saving" opens. It lists every field exactly as it will be recorded: names, dates written out, amounts, files. A field you left out says "left empty".',
+                ],
+                bullets: [
+                    'Go back and change: returns to the form with everything still filled in. Nothing was recorded.',
+                    'Confirm: records it. Whatever needs a second person still waits for that person.',
+                ],
+            },
+        ],
+    },
+    // --------------------------------------------------------
+    {
+        id: 'documentation',
+        title: 'Documentation of a project, capital goal or investment',
+        summary: 'Everything recorded about it on paper, at any time, and a final one when it ends.',
+        sections: [
+            {
+                heading: 'On its page: the card "Documentation"',
+                bullets: [
+                    'Open the documentation: everything as it stands now (figures, money, people, documents, history). Print it or save it as PDF.',
+                    'Keep a copy: files it in Documents. A copy never changes afterwards.',
+                    'Final: filed by the system when it is completed, cancelled, terminated or closed, and signed by one Director. If it is opened again, that one is put aside and a new one follows at the end.',
+                    'If a figure changes after the end, the card says so, and whoever manages the record can file a new final one with the reason.',
+                    'Directors: read and sign it under Documents › Pending My Signature (also in To do), or on its page. If a figure changed since it was filed, it cannot be signed until a new final one is filed.',
+                    'The last table, "Do the figures agree?", compares the kept totals with the entries behind them.',
                 ],
             },
         ],

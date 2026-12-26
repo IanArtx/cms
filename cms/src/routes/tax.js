@@ -47,6 +47,20 @@ router.put('/registration',
     validateRequest,
     c.saveRegistration
 );
+// v1.97.0 — holding status: related companies (Section D Part 1)
+router.get('/holding', requireRoles(VIEW), c.getHolding);
+const holdingRules = [
+    body('relation').isIn(['HOLDING_COMPANY', 'SUBSIDIARY']).withMessage('Choose whether it holds this company or is held by it'),
+    body('name').trim().isLength({ min: 2, max: 200 }).withMessage('Give the company\'s name'),
+    body('percentage').isFloat({ gt: 0, max: 100 }).withMessage('The share held must be above 0 and at most 100%'),
+    body('from_date').isISO8601().withMessage('Give the date the holding started'),
+    body('to_date').optional({ values: 'falsy' }).isISO8601(),
+    body('tin').optional({ values: 'falsy' }).trim().isLength({ max: 20 }),
+    body('country').optional({ values: 'falsy' }).trim().isLength({ max: 80 }),
+];
+router.post('/holding', requireRoles(ROLES.SETTINGS), holdingRules, validateRequest, c.addHolding);
+router.put('/holding/:id', requireRoles(ROLES.SETTINGS), validators.idParam('id'),
+    holdingRules.concat([body('reason').trim().isLength({ min: 3 }).withMessage('Give the reason for the change')]), validateRequest, c.updateHolding);
 router.post('/agent-status',
     requireRoles(ROLES.AGENT),
     [

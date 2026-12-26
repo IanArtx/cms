@@ -1,0 +1,25 @@
+%% v1.96.0 — the phone-first redesign (no database or server change)
+flowchart TD
+    subgraph BAR["Phone bottom bar (MobileNav)"]
+        H["Home /"] --- T["To do /todo"] --- Q(("+ Quick add")) --- A["Alerts /alerts"] --- M["Menu /menu"]
+    end
+    H --> H1{"Holds shares?"}
+    H1 -->|"yes"| STAKE["My stake hero → My standing /standing"]
+    H1 -->|"no"| SKIP["no stake card"]
+    H --> CALL["This month's call (capital-goals/overview) → Pledge"]
+    H --> TILES["Tiles: I owe (amber) · credit (teal) · savings (blue)"]
+    H --> WAIT["Waiting for you (first 3 of To do)"]
+    H --> CO{"Director or FINANCE_VIEW_ALL?"}
+    CO -->|"yes"| COMP["Company today → /company (former dashboard)"]
+    T --> RULES["useTodo: fixed rules, most urgent first<br/>mine: sign · attend · confirm money · pay · consent<br/>role: claims · held money · laws · roles · approvals"]
+    RULES --> PAGE["each button opens the page that does it<br/>(every rule there unchanged)"]
+    Q --> P1["Pledge"] & P2["I have paid"] & P3["Ask for money"] & P4["Treasury: payment with receipt + quick forms"]
+    P1 --> CHAT
+    CALL --> CHAT
+    subgraph CHAT["Pledge conversation /capital-goals/pledge/:callId"]
+        C1["Call explained: target, equal share, deadline"] --> C2["Tap an amount or type one"]
+        C2 --> C3["Here is what that means: due now / held for round 2"]
+        C3 --> C4["Send pledge → POST monthly-calls/:id/pledges<br/>(server decides accepted / reserved)"]
+        C4 --> C5["I have paid → POST pledges/:id/claims<br/>Treasurer confirms"]
+    end
+    M --> MENU["Shortcuts · workspaces as tiles (visibleItems) · Appearance (phone / light / dark)"]

@@ -540,7 +540,7 @@ const GenerateDocumentPage = () => {
 
             {selectedTemplate && config && <DraftNotice draft={draft} className="mb-3" />}
             {selectedTemplate && config && (
-                <form onSubmit={handlePreview}>
+                <form data-no-review onSubmit={handlePreview}>
                     {/* Step 2 */}
                     <div className="card mb-6">
                         <h3 className="section-title mb-4">Step 2 — Document Details</h3>

@@ -24,6 +24,20 @@ const getRegistration = asyncHandler(async (req, res) => {
     sendSuccess(res, await tax.getRegistration());
 });
 
+// v1.97.0 — holding status (URA return Section D Part 1)
+const relations = require('../services/companyRelationsService');
+const getHolding = asyncHandler(async (req, res) => {
+    sendSuccess(res, await relations.list());
+});
+const addHolding = asyncHandler(async (req, res) => {
+    const out = await withTransaction(client => relations.add(client, req.body, req.user.id));
+    sendSuccess(res, out, 'Related company recorded');
+});
+const updateHolding = asyncHandler(async (req, res) => {
+    const out = await withTransaction(client => relations.update(client, parseInt(req.params.id, 10), req.body, req.user.id));
+    sendSuccess(res, out, 'Related company updated');
+});
+
 const saveRegistration = asyncHandler(async (req, res) => {
     const { tin, registration_number, incorporation_date, tax_office } = req.body;
     const result = await withTransaction(client => tax.saveRegistration(client, {
@@ -364,6 +378,7 @@ const getMyWithholdings = asyncHandler(async (req, res) => {
 
 module.exports = {
     getOverview, getRegistration, saveRegistration, setAgentStatus,
+    getHolding, addHolding, updateHolding, // v1.97.0
     getRates, addRate,
     getWithholdings, getRemittances, remitMonth, previewWithholding,
     getAtSource, recordAtSource, updateAtSource,

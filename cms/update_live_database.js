@@ -12,7 +12,7 @@
 // 1) CHECK (read-only — changes nothing):
 //       node update_live_database.js --url "postgresql://…"
 //    Shows which company/database it reached, and for every version
-//    from 1.58.0 to 1.94.0 whether its migration is already applied.
+//    from 1.58.0 to 1.100.0 whether its migration is already applied.
 //
 // 2) APPLY the missing migrations, oldest first:
 //       node update_live_database.js --url "postgresql://…" --apply --confirm=<database name>
@@ -92,6 +92,14 @@ const VERSIONS = [
     { v: '1.92.0', file: null, what: '(no database change — documents carry codes and QR codes instead of "Generated", and every document can be printed for signing by hand)' },
     { v: '1.93.0', file: 'migration_v1.93.0.sql', what: 'pledges accepted up to the equal share (the rest reserved for round 2), "I have paid", a contribution that pays a chosen pledge, fines pardoned on their own, earlier money put on pledges', check: tbl('capital_goal_payment_claims') },
     { v: '1.94.0', file: 'migration_v1.94.0.sql', what: 'laws cited in versions (Companies Act Cap. 106, Income Tax Act Cap. 338, Tax Procedures Code Act Cap. 343 — adopted by a Director), meetings in the calendar, the yearly anniversary', check: tbl('legal_act_versions') },
+    { v: '1.95.0', file: 'migration_v1.95.0.sql', what: 'consent to electronic signatures, renewed every year (or six months): the form, the register, reminders; nobody signs without it', check: tbl('esign_consents') },
+    { v: '1.96.0', file: null, what: '(no database change — the phone-first redesign: Home, To do, My standing, Alerts, Menu, pledging as a conversation)' },
+    { v: '1.97.0', file: 'migration_v1.97.0.sql', what: 'round 2 asks each reserve to be confirmed, changed or dropped (7 days; every answer kept), the optional "can you add more?", round-2 fines as a setting per goal, the holding status for the URA return (Section D Part 1)', check: tbl('capital_goal_reserve_requests') },
+    { v: '1.98.0', file: 'migration_v1.98.0.sql', what: 'corrections: capital goals proposed and approved by a Director (also edits and cancellations), a cancelled goal no longer blocks a new primary goal, documents marked as not in use', check: tbl('capital_goal_changes') },
+    { v: '1.98.1', file: 'migration_v1.98.1.sql', what: 'late fines on capital goals can be switched off, for the whole company or for one goal', check: col('capital_goals', 'fines_enabled') },
+    { v: '1.98.2', file: 'migration_v1.98.2.sql', what: 'documentation of every project, capital goal and investment at any stage, and a final one filed when it ends', check: tbl('lifecycle_reports') },
+    { v: '1.99.0', file: 'migration_v1.99.0.sql', what: 'statistics: the limits, the figures to look at, the nightly checks, the comparison figures; the yearly budget', check: tbl('statistics_months') },
+    { v: '1.100.0', file: 'migration_v1.100.0.sql', what: 'the rest of the statistics: legal deadlines the company enters, system use (totals only), system health', check: tbl('system_backup_notes') },
 ];
 
 // ---- arguments ------------------------------------------------------
@@ -213,7 +221,7 @@ const printStatus = (rows) => {
         }
 
         if (!missing.length) {
-            console.log('\n✅ This database is up to date (1.94.0). Nothing to apply.');
+            console.log('\n✅ This database is up to date (1.100.0). Nothing to apply.');
             return;
         }
         console.log(`\n${missing.length} migration(s) to apply, in this order: ${missing.map(m => m.v).join(' → ')}`);
@@ -275,7 +283,11 @@ const printStatus = (rows) => {
             console.log('\n⚠️  Still missing: ' + missing.map(m => m.v).join(', '));
             process.exitCode = 1;
         } else {
-            console.log('\n✅ Database is now at 1.94.0.');
+            console.log('\n✅ Database is now at 1.100.0.');
+            console.log('   Next (v1.97.0): show the pledges of past months the new way — dry run first:');
+            console.log('     node update_live_database.js [--url "…"] --script convert_past_pledges_v1.97.0.js --dry-run');
+            console.log('   Next (v1.98.0): put the side fund months and credit right — dry run first:');
+            console.log('     node update_live_database.js [--url "…"] --script repair_side_fund_credit_v1.98.0.js --dry-run');
             try {
                 const rc = await client.query(`SELECT COUNT(*) AS n, COUNT(*) FILTER (WHERE needs_attention) AS a FROM record_corrections`);
                 console.log(`   Automatic corrections logged by the v1.72.0 repair: ${rc.rows[0].n} (needing a look: ${rc.rows[0].a}) — see Reports › Records check after the code is live.`);

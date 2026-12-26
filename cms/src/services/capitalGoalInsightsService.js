@@ -107,6 +107,7 @@ const loadPledges = async (goal, { callId = null } = {}) => {
                -- v1.93.0 — offered / accepted (pledged_amount) / reserved for round 2
                COALESCE(p.offered_amount, p.pledged_amount) AS offered_amount, p.reserved_amount, p.reserve_status,
                p.reserve_called_amount, p.source_pledge_id, p.allocated_from_earlier, p.accepted_at,
+               COALESCE((to_jsonb(p)->>'reserve_in_pledge')::boolean, FALSE) AS reserve_in_pledge, -- v1.97.0
                (SELECT json_build_object('id', c.id, 'amount', c.amount, 'paid_date', c.paid_date::text, 'method', c.method,
                                          'payment_reference', c.payment_reference, 'note', c.note, 'created_at', c.created_at)
                 FROM capital_goal_payment_claims c WHERE c.pledge_id = p.id AND c.status = 'WAITING' LIMIT 1) AS waiting_claim,
@@ -573,6 +574,7 @@ const getCallMembers = async (callId) => {
                 offered_amount: p.offered_amount, reserved_amount: p.reserved_amount, reserve_status: p.reserve_status,
                 reserve_called_amount: p.reserve_called_amount, source_pledge_id: p.source_pledge_id,
                 allocated_from_earlier: p.allocated_from_earlier, waiting_claim: p.waiting_claim,
+                reserve_in_pledge: p.reserve_in_pledge, // v1.97.0
             })),
             reserved: round(live.reduce((s, p) => s + (p.iteration === 1 && p.reserve_status === 'HELD' ? p.reserved_goal : 0), 0)),
         };
@@ -636,6 +638,7 @@ const getOverview = async (user) => {
     const myOwed = [];
     for (const g of goalsR.rows) {
         const progress = await progressOf(g, { withMonths: false });
+        const fines = callService.goalFines(fineSettings, g); // v1.98.1
         const callsR = await query(`
             SELECT mc.id, mc.period, mc.monthly_target, mc.status, mc.capital_goal_id,
                    mc.iteration1_deadline::text AS iteration1_deadline, mc.iteration2_deadline::text AS iteration2_deadline,
@@ -669,9 +672,11 @@ const getOverview = async (user) => {
                 deadline,
                 // Pay by the deadline to avoid any fine. In round 1 a late
                 // payment is fined at the lower rate until higher_fine_from,
-                // and at the higher rate after it. Round 2 is never fined.
+                // and at the higher rate after it. Round 2 is fined only when
+                // the goal says so. No dates when late fines are off (v1.98.1).
                 pay_by: deadline,
-                higher_fine_from: deadline && iteration === 1 ? addDays(deadline, num(fineSettings.grace_days) + 1) : null,
+                fined_if_late: iteration === 2 ? fines.round2 : fines.round1,
+                higher_fine_from: deadline && iteration === 1 && fines.round1 ? addDays(deadline, num(fineSettings.grace_days) + 1) : null,
                 pledgers: new Set(live.filter(p => p.iteration === iteration).map(p => p.user_id)).size,
                 paid_in_full: new Set(live.filter(p => p.status === 'FULFILLED').map(p => p.user_id)).size,
                 members: shareholderCount,
@@ -712,7 +717,8 @@ const getOverview = async (user) => {
                         goal_id: g.id, goal_title: g.title, goal_type: g.goal_type, pledge_id: p.id, monthly_call_id: p.monthly_call_id,
                         period: p.period, iteration: p.iteration, currency_code: p.currency_code, owed: round(owed),
                         deadline, pay_by: deadline,
-                        higher_fine_from: deadline && p.iteration === 1 ? addDays(deadline, num(fineSettings.grace_days) + 1) : null,
+                        fined_if_late: p.iteration === 2 ? fines.round2 : fines.round1,
+                        higher_fine_from: deadline && p.iteration === 1 && fines.round1 ? addDays(deadline, num(fineSettings.grace_days) + 1) : null,
                         overdue: !!deadline && deadline < todayStr(),
                     });
                 }
@@ -728,7 +734,7 @@ const getOverview = async (user) => {
             id: g.id, title: g.title, goal_type: g.goal_type, reference_code: g.reference_code,
             currency_code: g.currency_code, target_amount: num(g.target_amount),
             start_date: dateStr(g.start_date), end_date: dateStr(g.end_date), fiscal_year: g.fiscal_year,
-            is_call_based: !!g.goal_type,
+            is_call_based: !!g.goal_type, fines_on: fines.round1,
             ...progress,
             months_total: monthsTotal, months_closed: monthsClosed,
             current_call: currentCall,
@@ -764,6 +770,7 @@ const getOverview = async (user) => {
         is_shareholder: isShareholder,
         grace_days: num(fineSettings.grace_days),
         fines: {
+            enabled: fineSettings.fines_enabled !== false, // v1.98.1 — the company switch
             within_grace_pct: num(fineSettings.fine_percentage_within_grace),
             after_grace_pct: num(fineSettings.fine_percentage_after_grace),
         },
@@ -848,7 +855,7 @@ const attachInvestment = async (client, { goal, investmentId = null, newInvestme
         }
         const other = await client.query(`
             SELECT g.id, rr.reference_code FROM capital_goals g JOIN references_registry rr ON rr.id = g.reference_id
-            WHERE g.investment_id = $1 AND g.id <> $2 AND g.status <> 'CANCELLED'`, [invId, goal.id]);
+            WHERE g.investment_id = $1 AND g.id <> $2 AND g.status NOT IN ('CANCELLED', 'REJECTED')`, [invId, goal.id]);
         if (other.rows.length) throw createError.badRequest(`${inv.rows[0].reference_code} is already tied to goal ${other.rows[0].reference_code}.`);
         await client.query('UPDATE capital_goals SET investment_id = $1, updated_at = NOW() WHERE id = $2', [invId, goal.id]);
         await logAction(user.id, ACTIONS.CAPITAL_GOAL_UPDATED || ACTIONS.CAPITAL_GOAL_CREATED, MODULES.FINANCE, {

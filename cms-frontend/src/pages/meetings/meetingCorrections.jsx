@@ -121,7 +121,7 @@ export const SignatoriesCard = ({ v, reload, setNotice, setError }) => {
                 </div>
                 {!edit
                     ? <button type="button" className="btn-secondary text-sm" onClick={start}>Choose signers</button>
-                    : <div className="flex gap-2"><button type="button" className="btn-secondary text-sm" onClick={() => setEdit(false)}>Cancel</button><button type="button" className="btn-primary text-sm" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button></div>}
+                    : <div className="flex gap-2"><button type="button" className="btn-secondary text-sm" onClick={() => setEdit(false)}>Cancel</button><button type="button" data-review-submit className="btn-primary text-sm" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button></div>}
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-3">
                 {groups.map(g => (

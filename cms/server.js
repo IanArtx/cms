@@ -113,7 +113,10 @@ app.use(globalLimiter);
 // Production: 10 attempts per IP per 15 minutes
 // Development: 200 — still catches a real runaway loop, but won't block
 // you after a handful of test logins
+// v1.100.0 — System health counts how often a sign-in was turned away (a number only)
+const health = require('./src/services/systemHealthService');
 const authLimiter = rateLimit({
+    handler: (req, res, next, options) => { if (/login|2fa/i.test(req.path)) health.count('signins_blocked'); res.status(options.statusCode).json(options.message); },
     windowMs: 15 * 60 * 1000,
     max: isDev ? 200 : 10,
     message: { success: false, message: 'Too many login attempts. Please try again in 15 minutes.' },
@@ -201,6 +204,7 @@ app.get('/health', (req, res) => {
 // non-Admin request with 503 while maintenance is on; it depends on
 // nothing but the database pool, so it works whatever else is broken.
 // ============================================================
+app.use(health.measure); // v1.100.0 — how fast the system answers, and errors (numbers only)
 app.use('/api/maintenance', require('./src/routes/maintenance'));
 // v1.81.0 — app icons and the add-to-home-screen manifest, made from the
 // company logo. Public and above the maintenance gate, so the icon never breaks.
@@ -214,6 +218,10 @@ app.use('/api/categories',                                  require('./src/route
 
 // --- ROUTES TO BE ADDED IN SUBSEQUENT PARTS ---
 app.use('/api/accounts',     require('./src/routes/accounts'));
+// v1.98.2 — a change that ends (or re-opens) a project, capital goal, investment
+// or fund files its final documentation (or puts it aside) right after
+app.use(['/api/transactions', '/api/money-approvals', '/api/requisitions', '/api/investments', '/api/projects', '/api/mmf', '/api/capital-goals'],
+    require('./src/middleware/lifecycleSync'));
 app.use('/api/transactions', require('./src/routes/transactions'));
 app.use('/api/transfers',    require('./src/routes/transfers'));
 app.use('/api/grants',       require('./src/routes/grants'));
@@ -222,11 +230,17 @@ app.use('/api/investments',  require('./src/routes/investments'));
 app.use('/api/projects',     require('./src/routes/projects')); // v1.85.0 — projects on their own or inside an investment
 app.use('/api/mmf',          require('./src/routes/mmf'));
 app.use('/api/capital-goals', require('./src/routes/capitalGoals'));
+app.use('/api/statistics',   require('./src/routes/statistics')); // v1.99.0
+app.use('/api/usage',        require('./src/routes/usage')); // v1.100.0 — which parts are used, totals only
+app.use('/api/visual-manual', require('./src/routes/visualManual')); // v1.100.0 — the manual with pictures
+app.use('/api/budget',       require('./src/routes/budget')); // v1.99.0 — the yearly budget
+app.use('/api/lifecycle-reports', require('./src/routes/lifecycleReports')); // v1.98.2 — documentation of a project / goal / investment
 app.use('/api/payment-acknowledgements', require('./src/routes/paymentAcknowledgements'));
 app.use('/api/payment-confirmations', require('./src/routes/paymentConfirmations'));
 app.use('/api/events',       require('./src/routes/events'));
 app.use('/api/meetings',     require('./src/routes/meetings')); // v1.79.0 — AGM/EGM/board meetings & resolutions
 app.use('/api/laws',         require('./src/routes/laws')); // v1.94.0 — the Acts cited, in versions
+app.use('/api/esign-consent', require('./src/routes/esignConsent')); // v1.95.0 — consent to electronic signatures, renewed
 app.use('/api/documents',    require('./src/routes/documents'));
 app.use('/api/reports',      require('./src/routes/reports'));
 app.use('/api/system', require('./src/routes/system'));
@@ -296,6 +310,7 @@ const startServer = async () => {
     // Start scheduled jobs
     const { startAllJobs } = require('./src/jobs/scheduler');
     startAllJobs();
+    health.start(); // v1.100.0
 
     // v1.88.0 — turn the signatures already stored blue (once each), in the
     // background so the server starts at once

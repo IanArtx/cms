@@ -86,11 +86,12 @@ export const TourProvider = ({ children }) => {
 
         if (phone) {
             steps.push({ tourId: 'bottom-bar', title: 'The bottom bar', text: 'On a phone, the most used things are at the bottom, within reach of your thumb.' });
-            steps.push({ tourId: 'm-home', title: 'Home', text: 'Back to your Dashboard from anywhere.' });
-            steps.push({ tourId: 'm-shortcuts', title: 'Shortcuts', text: 'Your pinned pages. To change them: Menu › Edit beside SHORTCUTS › tap ★ beside a page.' });
-            if (quickActions.length) steps.push({ tourId: 'm-new', title: 'Create something new', text: `The quick forms you are allowed to use: ${list(quickActions.map(a => a.label.toLowerCase()))}.` });
-            steps.push({ tourId: 'm-alerts', title: 'Alerts', text: 'Notifications: things waiting for you, approvals and events coming up.' });
-            steps.push({ tourId: 'm-menu', title: 'Menu', text: 'Opens the full menu with every page you can use. Let\'s look inside.' });
+            // v1.96.0 — the redesigned bar: Home · To do · + · Alerts · Menu
+            steps.push({ tourId: 'm-home', title: 'Home', text: 'Your stake, this month\'s call, what you owe and what is waiting for you.' });
+            steps.push({ tourId: 'm-todo', title: 'To do', text: 'Everything waiting for you in one list — the number shows how many. Each item has one button that does it.' });
+            steps.push({ tourId: 'm-new', title: 'Quick add', text: `Pledge, say you have paid, ask for money${quickActions.length ? `, and the quick forms you may use: ${list(quickActions.map(a => a.label.toLowerCase()))}` : ''}.` });
+            steps.push({ tourId: 'm-alerts', title: 'Alerts', text: 'Your notifications, each with the one thing to do about it.' });
+            steps.push({ tourId: 'm-menu', title: 'Menu', text: 'Everything else, as tiles: your shortcuts, the workspaces, and Appearance (light or dark). The side menu (☰ at the top) still has every page — let\'s look inside it.' });
             steps.push({ tourId: 'menu', drawer: true, title: 'The menu', text: 'Dashboard at the top, your SHORTCUTS, then the MENU in groups. Tap a group to open it.' });
             groups.forEach(g => steps.push({
                 tourId: `group-${g.id}`, drawer: true, title: g.label,

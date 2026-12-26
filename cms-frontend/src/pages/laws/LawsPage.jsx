@@ -157,7 +157,7 @@ const DraftEditor = ({ act, version, onChanged, setError, setMessage }) => {
             <div className="flex flex-wrap justify-end gap-2 mt-3">
                 <button className="btn-secondary text-sm" disabled={busy} onClick={withdraw}>Withdraw</button>
                 <button className="btn-secondary text-sm" disabled={busy} onClick={() => save(false)}>Save</button>
-                <button className="btn-primary text-sm flex items-center gap-1" disabled={busy} onClick={submit}>
+                <button data-review-submit className="btn-primary text-sm flex items-center gap-1" disabled={busy} onClick={submit}>
                     <PaperAirplaneIcon className="h-4 w-4" /> Send to the Directors
                 </button>
             </div>
@@ -344,7 +344,7 @@ const ActCard = ({ act, canPrepare, canApprove, onChanged, setError, setMessage 
                                     <input className="input" value={prov.used_for} onChange={e => setProv(x => ({ ...x, used_for: e.target.value }))} />
                                 </div>
                                 <button className="btn-secondary text-sm" onClick={() => setAddingProvision(false)}>Cancel</button>
-                                <button className="btn-primary text-sm" disabled={!prov.title.trim()} onClick={addProvision}>Add</button>
+                                <button data-review-submit className="btn-primary text-sm" disabled={!prov.title.trim()} onClick={addProvision}>Add</button>
                             </div>
                         )}
                     </div>

@@ -351,7 +351,7 @@ const LedgerAccountsTab = () => {
                                             <option key={a.id} value={a.id}>{a.code} — {a.name}</option>
                                         ))}
                                     </select>
-                                    <button onClick={saveEdit} disabled={saving} className="btn-primary text-xs">
+                                    <button data-review-submit onClick={saveEdit} disabled={saving} className="btn-primary text-xs">
                                         {saving ? 'Saving...' : 'Save'}
                                     </button>
                                     <button onClick={() => setEditingType(null)} className="btn-secondary text-xs">Cancel</button>
@@ -953,7 +953,7 @@ const FxRevaluationTab = ({ onStatusChange }) => {
                                                     <input className="input text-xs w-32" placeholder={`${fc} per ${t.currencyCode}`} value={rateEdit.rate} onChange={e => setRateEdit({ ...rateEdit, rate: e.target.value })} />
                                                     <input className="input text-xs w-56" placeholder="Where the rate comes from" value={rateEdit.note} onChange={e => setRateEdit({ ...rateEdit, note: e.target.value })} />
                                                     <div className="flex gap-1">
-                                                        <button disabled={busy} className="btn-primary text-xs" onClick={() => act(async () => {
+                                                        <button data-review-submit disabled={busy} className="btn-primary text-xs" onClick={() => act(async () => {
                                                             const r = await reportsAPI.setTransactionFxRate(t.id, { rate: rateEdit.rate, note: rateEdit.note });
                                                             setRateEdit(null);
                                                             return r;

@@ -38,6 +38,7 @@ import {
 import { useBreadcrumbTitle } from '../../components/layout/LayoutContext'; // v1.71.0
 import InvestmentLedger from './InvestmentLedger'; // v1.80.0
 import RecordDocuments from '../../components/documents/RecordDocuments'; // v1.85.0
+import LifecycleReportCard from '../../components/documents/LifecycleReportCard'; // v1.98.2
 import ProjectFormModal from '../projects/ProjectForm'; // v1.85.0
 import { INVESTMENT_PURPOSES } from '../requisitions/requisitionParts'; // v1.80.0
 
@@ -2139,6 +2140,9 @@ const InvestmentDetailPage = () => {
             {/* v1.85.0 — documents directly on the investment page (proposal, bond certificate …) */}
             <div className="mt-6">
                 <RecordDocuments recordType="investments" recordId={investment.id} title="Investment documents" />
+            </div>
+            <div className="mt-6">
+                <LifecycleReportCard kind="investment" id={investment.id} ended={['COMPLETED', 'CANCELLED', 'TERMINATED'].includes(investment.status)} reloadKey={investment.status} />
             </div>
 
             {/* Details footer */}

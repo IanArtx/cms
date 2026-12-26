@@ -34,6 +34,7 @@ import {
 import { MyAccess } from '../users/PersonalAccess'; // v1.89.0
 import { useTabParam } from '../../hooks/useTabParam'; // v1.71.0 — tab kept in the address
 import { MyEmailPreferences } from '../../components/email/EmailSettings'; // v1.88.0
+import { ESignConsentPanel } from '../../components/esign/ESignConsent'; // v1.95.0
 
 // v1.88.0 — the sections of My Profile, in groups (side menu / drop-down)
 const PROFILE_SECTIONS = (profile, sideFundDues = []) => [
@@ -187,7 +188,7 @@ const EditProfileForm = ({ user, onSuccess, onCancel, onDirtyChange }) => {
     }
 
     return (
-        <form onSubmit={review} className="space-y-4">
+        <form data-no-review onSubmit={review} className="space-y-4">
             {error && (
                 <ErrorMessage message={error} onDismiss={() => setError(null)} />
             )}
@@ -620,7 +621,7 @@ const TwoFactorSection = ({ user, onSuccess }) => {
                                         break-all">{manualKey}</code>
                                 </div>
                             )}
-                            <form onSubmit={activate2FA} className="space-y-3">
+                            <form data-no-review onSubmit={activate2FA} className="space-y-3">
                                 <div>
                                     <label className="label">6-digit code</label>
                                     <input type="text"
@@ -1384,6 +1385,9 @@ const ProfilePage = () => {
                                 </button>
                             </div>
                         )}
+
+                        {/* v1.95.0 — consent to electronic signatures, renewed */}
+                        <ESignConsentPanel />
                     </div>
                 )}
 

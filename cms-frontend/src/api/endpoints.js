@@ -310,6 +310,54 @@ export const mmfAPI = {
 // ============================================================
 // CAPITAL GOALS (v1.29.0)
 // ============================================================
+// v1.98.2 — documentation of a project | capital-goal | investment | mmf
+export const lifecycleReportsAPI = {
+    list:    (kind, id)        => api.get(`/lifecycle-reports/${kind}/${id}`),
+    current: (kind, id)        => api.get(`/lifecycle-reports/${kind}/${id}/current`),
+    filed:   (kind, id, rid)   => api.get(`/lifecycle-reports/${kind}/${id}/filed/${rid}`),
+    file:    (kind, id, data)  => api.post(`/lifecycle-reports/${kind}/${id}`, data),
+};
+
+// v1.99.0 — statistics (params: { range: month | fy | all, year }) and the yearly budget
+export const statisticsAPI = {
+    years:   ()             => api.get('/statistics/years'),
+    main:    (params)       => api.get('/statistics/main', { params }),
+    members: (params)       => api.get('/statistics/members', { params }),
+    memberByMember: (params) => api.get('/statistics/member-by-member', { params }),
+    mine:    (params)       => api.get('/statistics/mine', { params }),
+    goals:   (id)           => api.get('/statistics/goals', { params: id ? { id } : {} }),
+    money:   (params)       => api.get('/statistics/money', { params }), // v1.100.0
+    investments: (params)   => api.get('/statistics/investments', { params }),
+    office:  (params)       => api.get('/statistics/office', { params }),
+    use:     ()             => api.get('/statistics/use'),
+    health:  ()             => api.get('/statistics/health'),
+    noteBackup: (data)      => api.post('/statistics/health/backups', data),
+    deadlines: (params)     => api.get('/statistics/deadlines', { params }),
+    addDeadline: (data)     => api.post('/statistics/deadlines', data),
+    changeDeadline: (id, data) => api.put(`/statistics/deadlines/${id}`, data),
+    deadlineDone: (id, data) => api.post(`/statistics/deadlines/${id}/done`, data),
+    removeDeadline: (id, reason) => api.post(`/statistics/deadlines/${id}/remove`, { reason }),
+    figure:  (key, params)  => api.get(`/statistics/figure/${key}`, { params }),
+    flags:   ()             => api.get('/statistics/flags'),
+    check:   (id, note)     => api.post(`/statistics/flags/${id}/check`, { note }),
+    confirmHolding: (id, reason) => api.post(`/statistics/flags/${id}/confirm`, { reason }),
+    changeLimit: (key, data) => api.patch(`/statistics/rules/${key}`, data),
+    setComparison: (data)   => api.post('/statistics/comparisons', data),
+    run:     ()             => api.post('/statistics/run'),
+};
+// v1.100.0 — which parts are used, totals only (see utils/usage.js)
+export const visualManualAPI = { about: () => api.get('/visual-manual'), file: () => api.get('/visual-manual/file', { responseType: 'blob', timeout: 180000 }) };
+export const usageAPI = { send: (data) => api.post('/usage', data) };
+export const budgetAPI = {
+    get:      (year)        => api.get('/budget', { params: year ? { year } : {} }),
+    waiting:  ()            => api.get('/budget/waiting'),
+    help:     ()            => api.get('/budget/help'),
+    save:     (year, data)  => api.put(`/budget/${year}`, data),
+    submit:   (id)          => api.post(`/budget/versions/${id}/submit`),
+    withdraw: (id)          => api.post(`/budget/versions/${id}/withdraw`),
+    decide:   (id, data)    => api.post(`/budget/versions/${id}/decide`, data),
+};
+
 export const capitalGoalsAPI = {
     getAll:    (params)   => api.get('/capital-goals', { params }),
     getById:   (id)       => api.get(`/capital-goals/${id}`),
@@ -317,6 +365,13 @@ export const capitalGoalsAPI = {
     update:    (id, data) => api.patch(`/capital-goals/${id}`, data),
     cancel:    (id, data) => api.post(`/capital-goals/${id}/cancel`, data),
     complete:  (id)       => api.post(`/capital-goals/${id}/complete`),
+    // v1.98.0 — proposed, corrected and cancelled goals wait for a Director
+    getAllChanges:  (status)   => api.get('/capital-goals/changes', { params: { status } }),
+    getChanges:     (id)       => api.get(`/capital-goals/${id}/changes`),
+    previewChange:  (id, data) => api.post(`/capital-goals/${id}/preview-change`, data),
+    approveChange:  (changeId, note)  => api.post(`/capital-goals/changes/${changeId}/approve`, { note }),
+    rejectChange:   (changeId, note)  => api.post(`/capital-goals/changes/${changeId}/reject`, { note }),
+    withdrawChange: (changeId) => api.post(`/capital-goals/changes/${changeId}/withdraw`),
     // v1.48.0 — turns a legacy (pre-v1.43.0) goal into a call-based one,
     // or regenerates a call-based goal's missing schedule.
     activateCallSchedule: (id, data) => api.post(`/capital-goals/${id}/activate-call-schedule`, data),
@@ -363,6 +418,12 @@ export const capitalGoalCallsAPI = {
     // v1.93.0 — "I have paid", confirming it, a member's pledges still owed,
     // earlier money allocated to pledges
     claimPaid:                (pledgeId, data) => api.post(`/capital-goals/pledges/${pledgeId}/claims`, data),
+    // v1.97.0 — round 2: each reserve is asked; confirm, change or drop it
+    getMyReserveRequests:     ()               => api.get('/capital-goals/reserve-requests/me'),
+    getReserveRequest:        (id)             => api.get(`/capital-goals/reserve-requests/${id}`),
+    answerReserveRequest:     (id, data)       => api.post(`/capital-goals/reserve-requests/${id}/answer`, data),
+    getCallReserveRequests:   (monthlyCallId)  => api.get(`/capital-goals/monthly-calls/${monthlyCallId}/reserve-requests`),
+    setRound2Fines:           (goalId, data)   => api.put(`/capital-goals/${goalId}/round2-fines`, data),
     withdrawClaim:            (claimId)        => api.post(`/capital-goals/payment-claims/${claimId}/withdraw`),
     getClaims:                (status = 'WAITING') => api.get('/capital-goals/payment-claims', { params: { status } }),
     confirmClaim:             (claimId, data)  => api.post(`/capital-goals/payment-claims/${claimId}/confirm`, data),
@@ -431,6 +492,24 @@ export const lawsAPI = {
     approve:       (id, data)  => api.post(`/laws/versions/${id}/approve`, data || {}),
     reject:        (id, data)  => api.post(`/laws/versions/${id}/reject`, data),
     addProvision:  (data)      => api.post('/laws/provisions', data),
+};
+
+// ============================================================
+// v1.95.0 — CONSENT TO ELECTRONIC SIGNATURES, renewed every year
+// (or six months). The API client opens the consent form by itself
+// when a signing is refused for want of it (api/axios.js).
+// ============================================================
+export const esignConsentAPI = {
+    getMine:        ()          => api.get('/esign-consent/me'),
+    give:           ()          => api.post('/esign-consent/me', { confirm: true }),
+    withdraw:       (reason)    => api.post('/esign-consent/me/withdraw', { reason }),
+    getRegister:    ()          => api.get('/esign-consent/register'),
+    getUserHistory: (userId)    => api.get(`/esign-consent/users/${userId}/history`),
+    getForm:        (consentId) => api.get(`/esign-consent/forms/${consentId}`),
+    getSettings:    ()          => api.get('/esign-consent/settings'),
+    updateSettings: (data)      => api.patch('/esign-consent/settings', data),
+    getWordings:    ()          => api.get('/esign-consent/settings/wordings'),
+    getWording:     (version)   => api.get(`/esign-consent/settings/wordings/${version}`),
 };
 
 // ============================================================
@@ -523,6 +602,11 @@ export const documentsAPI = {
     archive:        (id, data = {}) => api.post(`/documents/${id}/archive`, data),
     // v1.81.0 — take a document out of the archive, back among the regular ones
     unarchive:      (id, reason) => api.post(`/documents/${id}/unarchive`, { reason }),
+    // v1.98.0 — documents not in use (mistake, duplicate, replaced)
+    getUnused:      (status) => api.get('/documents/unused', { params: { status } }),
+    markUnused:     (id, data) => api.post(`/documents/${id}/unused`, data),
+    decideUnused:   (id, approve, note) => api.post(`/documents/${id}/unused/decide`, { approve, note }),
+    restoreUnused:  (id, reason) => api.post(`/documents/${id}/unused/restore`, { reason }),
     // v1.81.0 — the category tiles (counts per category, archive count)
     categorySummary: ()      => api.get('/documents/category-summary'),
     // v1.85.0 — put a document on / take it off a project or investment page
@@ -709,6 +793,10 @@ export const dividendsAPI = {
 // MEMBER SAVINGS
 // ============================================================
 export const savingsAPI = {
+    // v1.98.0 — the ledger: mine, everyone's, one member's (officers)
+    getMyLedger:     (params)         => api.get('/savings/ledger/me', { params }),
+    getLedger:       (params)         => api.get('/savings/ledger', { params }),
+    getMemberLedger: (userId, params) => api.get(`/savings/ledger/members/${userId}`, { params }),
     // Flexible (ongoing balance) savings
     getMySavings:     ()         => api.get('/savings/me'),
     getMyBalance:     ()         => api.get('/savings/balance/me'),
@@ -774,6 +862,10 @@ export const systemAPI = {
 // SIDE FUND
 // ============================================================
 export const sideFundAPI = {
+    // v1.98.0 — the ledger: mine, the whole fund, one member's (officers)
+    getMyLedger:     (params)         => api.get('/side-fund/ledger/me', { params }),
+    getLedger:       (params)         => api.get('/side-fund/ledger', { params }),
+    getMemberLedger: (userId, params) => api.get(`/side-fund/ledger/members/${userId}`, { params }),
     getSettings:    ()         => api.get('/side-fund/settings'),
     updateSettings: (data)     => api.patch('/side-fund/settings', data),
     getMyDues:      ()         => api.get('/side-fund/dues/me'),
@@ -999,6 +1091,10 @@ export const taxAPI = {
     getOverview:        ()           => api.get('/tax/overview'),
     getRegistration:    ()           => api.get('/tax/registration'),
     saveRegistration:   (data)       => api.put('/tax/registration', data),
+    // v1.97.0 — holding status (URA return, Section D Part 1)
+    getHolding:         ()           => api.get('/tax/holding'),
+    addHolding:         (data)       => api.post('/tax/holding', data),
+    updateHolding:      (id, data)   => api.put(`/tax/holding/${id}`, data),
     setAgentStatus:     (data)       => api.post('/tax/agent-status', data),
     getRates:           ()           => api.get('/tax/rates'),
     addRate:            (data)       => api.post('/tax/rates', data),

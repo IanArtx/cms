@@ -640,6 +640,15 @@ const UraPreview = ({ u, yearId, canRemind }) => {
             )}
             {tab === 'D' && (
                 <div className="space-y-3">
+                    {/* v1.97.0 — Part 1 from the related companies (Settings › Holding status) */}
+                    <h5 className="text-sm font-semibold">Part 1 : Holding Status</h5>
+                    <p className="text-sm">Holding company, subsidiary, both or neither: <strong>{(D.holding && D.holding.label) || 'Neither'}</strong></p>
+                    {D.holding && (D.holding.holdingCompanies.length + D.holding.subsidiaries.length) > 0 && (
+                        <Table head={['TIN', 'Name', 'Relation', { label: '% held', right: true }]}>
+                            {D.holding.holdingCompanies.concat(D.holding.subsidiaries).map(c => <tr key={c.id}><td className="table-cell text-sm">{c.tin || '—'}</td><td className="table-cell text-sm">{c.name}</td>
+                                <td className="table-cell text-sm">{c.relation === 'SUBSIDIARY' ? 'Subsidiary' : 'Holding company'}</td><td className="table-cell text-sm text-right">{Number(c.percentage)}%</td></tr>)}
+                        </Table>
+                    )}
                     <h5 className="text-sm font-semibold">Part 2 : Particulars of Office Holders</h5>
                     <Table head={['TIN', 'Name', 'Designation', 'Address']}>
                         {D.officers.map(o => <tr key={o.id}><td className="table-cell text-sm">{tinCell(o.tin)}</td><td className="table-cell text-sm">{o.name}</td><td className="table-cell text-sm">{o.designation}</td><td className="table-cell text-sm">{o.address}</td></tr>)}
@@ -1279,6 +1288,86 @@ export const TaxRegistrationCard = ({ canEdit }) => {
     );
 };
 
+// ============================================================
+// v1.97.0 — HOLDING STATUS (URA return, Section D Part 1)
+// Worked out from the related companies recorded here, on the last day
+// of the tax year — never typed, so it cannot disagree with them.
+// ============================================================
+const RELATION_LABEL = { HOLDING_COMPANY: 'Holds this company', SUBSIDIARY: 'Held by this company (subsidiary)' };
+const blankRelation = { relation: 'SUBSIDIARY', name: '', tin: '', country: 'Uganda', address: '', percentage: '', from_date: '', to_date: '', notes: '', reason: '' };
+export const HoldingStatusCard = ({ canEdit }) => {
+    const [data, setData] = useState(null);
+    const [form, setForm] = useState(null);      // null = closed; { ...blankRelation, id? }
+    const [error, setError] = useState(null);
+    const [success, setSuccess] = useState(null);
+    const [busy, setBusy] = useState(false);
+    const load = useCallback(() => { taxAPI.getHolding().then(r => setData(r.data.data)).catch(err => setError(getErrorMessage(err))); }, []);
+    useEffect(() => { load(); }, [load]);
+    if (!data) return error ? <ErrorMessage message={error} /> : null;
+    const set = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
+    const save = async (e) => {
+        e.preventDefault(); setBusy(true); setError(null);
+        const body = { ...form, percentage: Number(form.percentage), to_date: form.to_date || null };
+        try {
+            if (form.id) await taxAPI.updateHolding(form.id, body); else await taxAPI.addHolding(body);
+            setSuccess(form.id ? 'Updated' : 'Recorded'); setForm(null); load();
+        } catch (err) { setError(getErrorMessage(err)); } finally { setBusy(false); }
+    };
+    const now = data.now || { label: 'Neither' };
+    return (
+        <div className="card space-y-3">
+            <h3 className="section-title">Holding status</h3>
+            <p className="text-xs text-gray-500">
+                For the URA return (Section D, Part 1): is this company a holding company, a subsidiary, both or neither? It is worked out from the companies listed here,
+                on the last day of each tax year. Record a company only where one holds shares in the other as a holding company or subsidiary (usually control — more than half).
+            </p>
+            {error && <ErrorMessage message={error} onDismiss={() => setError(null)} />}
+            <Success message={success} onDismiss={() => setSuccess(null)} />
+            <div className="flex items-center gap-2"><span className="text-sm text-gray-600">Today:</span><Pill value={now.status === 'NEITHER' ? 'OPEN' : 'APPROVED'} label={now.label} /></div>
+            {data.relations.length === 0
+                ? <p className="text-sm text-gray-500">No holding company or subsidiary is recorded — the return says <strong>Neither</strong>.</p>
+                : (
+                    <Table head={['Company', 'Relation', 'TIN', { label: '% held', right: true }, 'From – to', '']}>
+                        {data.relations.map(r => (
+                            <tr key={r.id}>
+                                <td className="table-cell text-sm">{r.name}<span className="block text-xs text-gray-400">{r.country}</span></td>
+                                <td className="table-cell text-sm">{RELATION_LABEL[r.relation]}</td>
+                                <td className="table-cell text-sm">{r.tin || '—'}</td>
+                                <td className="table-cell text-sm text-right">{Number(r.percentage).toLocaleString('en-US', { maximumFractionDigits: 4 })}%</td>
+                                <td className="table-cell text-sm">{formatDate(r.from_date)} – {r.to_date ? formatDate(r.to_date) : 'now'}{r.ended_reason && <span className="block text-xs text-gray-400">{r.ended_reason}</span>}</td>
+                                <td className="table-cell text-sm text-right">{canEdit && <button type="button" className="text-primary-700 hover:underline" onClick={() => setForm({ ...blankRelation, ...r, tin: r.tin || '', address: r.address || '', notes: r.notes || '', to_date: r.to_date || '', reason: '' })}>Change</button>}</td>
+                            </tr>
+                        ))}
+                    </Table>
+                )}
+            {canEdit && !form && <button type="button" className="btn-secondary text-sm" onClick={() => setForm({ ...blankRelation })}>Record a related company</button>}
+            {form && (
+                <form onSubmit={save} className="space-y-3 border-t border-gray-100 dark:border-gray-700 pt-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div><label className="label" htmlFor="hs-rel">Relation</label>
+                            <select id="hs-rel" className="input" value={form.relation} onChange={set('relation')}>
+                                <option value="SUBSIDIARY">This company holds it (a subsidiary)</option>
+                                <option value="HOLDING_COMPANY">It holds this company (our holding company)</option>
+                            </select></div>
+                        <div><label className="label" htmlFor="hs-name">Company name</label><input id="hs-name" className="input" value={form.name} onChange={set('name')} required /></div>
+                        <div><label className="label" htmlFor="hs-tin">TIN (if it has one)</label><input id="hs-tin" className="input" value={form.tin} onChange={set('tin')} placeholder="1000123456" /></div>
+                        <div><label className="label" htmlFor="hs-country">Country</label><input id="hs-country" className="input" value={form.country} onChange={set('country')} /></div>
+                        <div><label className="label" htmlFor="hs-pct">Share held (%)</label><input id="hs-pct" type="number" min="0.0001" max="100" step="0.0001" className="input" value={form.percentage} onChange={set('percentage')} required /></div>
+                        <div><label className="label" htmlFor="hs-addr">Address</label><input id="hs-addr" className="input" value={form.address} onChange={set('address')} /></div>
+                        <div><label className="label" htmlFor="hs-from">Held from</label><input id="hs-from" type="date" className="input" value={form.from_date} onChange={set('from_date')} required /></div>
+                        <div><label className="label" htmlFor="hs-to">Held until (leave empty while it lasts)</label><input id="hs-to" type="date" className="input" value={form.to_date} onChange={set('to_date')} /></div>
+                    </div>
+                    {form.id && <div><label className="label" htmlFor="hs-why">Reason for the change</label><input id="hs-why" className="input" value={form.reason} onChange={set('reason')} required /></div>}
+                    <div className="flex gap-2 justify-end">
+                        <button type="button" className="btn-secondary text-sm" onClick={() => setForm(null)}>Cancel</button>
+                        <button className="btn-primary text-sm" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+                    </div>
+                </form>
+            )}
+        </div>
+    );
+};
+
 export const AgentStatusCard = ({ canToggle }) => {
     const confirm = useConfirm();
     const [reg, setReg] = useState(null);
@@ -1393,6 +1482,7 @@ const RatesCard = ({ canEdit }) => {
 const SettingsTab = ({ roles }) => (
     <div className="space-y-6">
         <TaxRegistrationCard canEdit={roles.some(r => SETTINGS_EDITORS.includes(r))} />
+        <HoldingStatusCard canEdit={roles.some(r => SETTINGS_EDITORS.includes(r))} />
         <AgentStatusCard canToggle={roles.some(r => AGENT_TOGGLERS.includes(r))} />
         <RatesCard canEdit={roles.some(r => PREPARERS.concat(APPROVERS).includes(r))} />
     </div>

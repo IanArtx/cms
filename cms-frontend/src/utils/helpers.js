@@ -101,6 +101,7 @@ export const getStatusBadgeClass = (status) => {
         // the Harbour chip colours give "awaiting approval" its own colour)
         PENDING:              'badge-purple',
         AWAITING_APPROVAL:    'badge-purple',
+        PROPOSED:             'badge-purple', // v1.98.0 — a goal waiting for a Director
         PENDING_APPROVAL:     'badge-purple',
 
         // Amber — in progress / partly done

@@ -504,7 +504,8 @@ const build = async (yearId) => {
         },
         warnings, notes,
         sectionC, totalTax,
-        sectionD: { officers, holders, registeredReady: registered.ready, missingTins: Array.from(missingTins.values()) },
+        sectionD: { officers, holders, registeredReady: registered.ready, missingTins: Array.from(missingTins.values()),
+            holding: await require('./companyRelationsService').holdingStatusOn(end) }, // v1.97.0 — Part 1
         E: Object.fromEntries(E), eMadeOf: Object.fromEntries(Array.from(eMade).map(([k, v]) => [k, v.map(x => ({ ...x, amount: r0(x.amount) }))])),
         F: Object.fromEntries(F), fMadeOf: Object.fromEntries(Array.from(madeOf).map(([k, v]) => [k, v.map(x => ({ ...x, amount: r0(x.amount) })).filter(x => x.amount !== 0)])),
         otherExpenses: Array.from(otherHeads.entries()).map(([name, amount]) => ({ name, amount })).filter(x => x.amount !== 0),

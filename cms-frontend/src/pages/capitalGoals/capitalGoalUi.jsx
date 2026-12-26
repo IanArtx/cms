@@ -22,6 +22,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { capitalGoalCallsAPI, capitalGoalsAPI, accountsAPI } from '../../api/endpoints';
+import { taskStarted } from '../../utils/usage'; // v1.100.0
 import { formatDate, formatNumber, getErrorMessage } from '../../utils/helpers';
 import ErrorMessage from '../../components/common/ErrorMessage';
 import { BriefcaseIcon, ClockIcon, UsersIcon, FlagIcon, CheckBadgeIcon, ArrowRightIcon } from '@heroicons/react/24/outline';
@@ -110,6 +111,7 @@ export const PledgeModal = ({ isOpen, onClose, onSuccess, target, currencies }) 
 
     useEffect(() => {
         if (isOpen && target) {
+            if (!isEdit) taskStarted('pledge');
             // v1.93.0 — editing shows what was offered (pledged), not only the accepted part
             setAmount(isEdit ? String(target.offered_amount ?? target.pledged_amount) : (target.baseline != null ? String(target.baseline) : ''));
             // v1.78.0 — a new pledge starts in the goal's own currency
@@ -496,6 +498,7 @@ export const ClaimPaidModal = ({ isOpen, onClose, onSuccess, pledge }) => {
     const [error, setError] = useState(null);
     useEffect(() => {
         if (isOpen && pledge) {
+            taskStarted('paid');
             const owed = parseFloat(pledge.pledged_amount) - parseFloat(pledge.amount_settled || 0);
             setAmount(owed > 0 ? owed.toFixed(2) : '');
             setPaidDate(new Date().toISOString().slice(0, 10));

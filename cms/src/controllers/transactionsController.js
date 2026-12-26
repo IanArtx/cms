@@ -18,7 +18,7 @@ const { logAction, ACTIONS, MODULES } = require('../services/auditService');
 const { generateReference, linkReferenceToRecord, MODULE_CODES, resolveModuleCode } = require('../services/referenceService');
 const { notify } = require('../services/notificationService');
 const { wrapEmail } = require('../services/emailTemplates');
-const { applySideFundPayment } = require('../services/sideFundService');
+const { applySideFundPayment, reversePayment: reverseSideFundPayment } = require('../services/sideFundService');
 const { getOrCreateSavingsBalance, getSavingsAccount } = require('../services/savingsService');
 const { convertToShareCurrency, getExchangeRateOn } = require('../services/sharePricingService');
 const { loadFiscalQuarters, bucketAndSummarize } = require('../services/quarterAnalyticsService');
@@ -594,7 +594,9 @@ const issueSharePurchaseReceipt = async (client, {
     const treasurerName = treasurer ? `${treasurer.first_name} ${treasurer.last_name}` : null;
 
     let signatureSnapshotUrl = null;
-    if (treasurer?.signature_path) {
+    // v1.95.0 — printed only while their consent to electronic signatures is valid
+    if (treasurer?.signature_path && recordedByUserId
+        && await require('../services/esignConsentService').hasValidConsent(client, recordedByUserId)) {
         try {
             const sourceKey = toKey(treasurer.signature_path);
             const snapshotKey = generateKey('signature-snapshots', `share-receipt-${contributionId}.png`);
@@ -1509,7 +1511,7 @@ const recordContribution = asyncHandler(async (req, res) => {
             capitalGoalId = parseInt(capital_goal_id, 10);
             const g = await client.query(
                 `SELECT title, status, start_date::text AS s, end_date::text AS e FROM capital_goals WHERE id = $1`, [capitalGoalId]);
-            if (!g.rows.length || g.rows[0].status === 'CANCELLED') {
+            if (!g.rows.length || !['ACTIVE', 'COMPLETED'].includes(g.rows[0].status)) {
                 throw createError.badRequest('The capital goal chosen does not exist or was cancelled.');
             }
             const d = String(contribution_date).slice(0, 10);
@@ -2049,7 +2051,7 @@ const performSingleReversal = async (client, tx, { reason, userId, ip }) => {
     // ledger for this feature, so it's always decremented here
     // regardless of whether the due/credit detail can be recovered.
     let sideFundReversed = false;
-    let sideFundWarning = null;
+    let sideFundMembers = null; // v1.98.0 — told to the members once the reversal is really posted
     if (tx.inflow_type === 'SIDE_FUND_CONTRIBUTION_IN') {
         const configResult = await client.query(
             'SELECT current_balance FROM side_fund_config WHERE id = 1 FOR UPDATE'
@@ -2071,88 +2073,29 @@ const performSingleReversal = async (client, tx, { reason, userId, ip }) => {
             WHERE  id = 1
         `, [txAmount]);
 
-        const applications = await client.query(`
-            SELECT * FROM side_fund_payment_applications
-            WHERE  transaction_id = $1 AND is_reversed = FALSE
-            FOR UPDATE
-        `, [tx.id]);
-
-        if (applications.rows.length > 0) {
-            for (const app of applications.rows) {
-                const appAmount = parseFloat(app.amount);
-
-                if (app.application_type === 'DUE_PAYMENT') {
-                    const dueResult = await client.query(
-                        'SELECT * FROM side_fund_dues WHERE id = $1 FOR UPDATE',
-                        [app.due_id]
-                    );
-                    const due = dueResult.rows[0];
-                    if (due) {
-                        const newPaid = Math.max(0, parseFloat(due.amount_paid) - appAmount);
-                        const newStatus = newPaid <= 0 ? 'PENDING'
-                            : newPaid < parseFloat(due.amount_due) ? 'PARTIAL' : 'PAID';
-                        await client.query(`
-                            UPDATE side_fund_dues
-                            SET    amount_paid = $1, status = $2, updated_at = NOW(),
-                                   transaction_id = CASE WHEN transaction_id = $3 THEN NULL ELSE transaction_id END
-                            WHERE  id = $4
-                        `, [newPaid, newStatus, tx.id, due.id]);
-                    }
-                } else if (app.application_type === 'CREDIT_BANKED') {
-                    const creditResult = await client.query(
-                        'SELECT credit_balance FROM side_fund_member_credit WHERE user_id = $1 FOR UPDATE',
-                        [app.user_id]
-                    );
-                    const currentCredit = parseFloat(creditResult.rows[0]?.credit_balance || 0);
-
-                    if (currentCredit < appAmount) {
-                        throw createError.badRequest(
-                            `Cannot reverse — user #${app.user_id}'s banked side fund credit (${currentCredit}) ` +
-                            `is lower than the ${appAmount} this transaction banked, most likely because it has ` +
-                            `already been drawn down against a later month's due.`
-                        );
-                    }
-
-                    await client.query(`
-                        UPDATE side_fund_member_credit
-                        SET    credit_balance = credit_balance - $1, updated_at = NOW()
-                        WHERE  user_id = $2
-                    `, [appAmount, app.user_id]);
-
-                    await client.query(`
-                        INSERT INTO side_fund_credit_ledger (user_id, delta, reason, related_due_id)
-                        VALUES ($1, $2, $3, NULL)
-                    `, [app.user_id, -appAmount, `Reversed — transaction ${referenceCode} was reversed`]);
-                }
-
-                await client.query(`
-                    UPDATE side_fund_payment_applications
-                    SET    is_reversed = TRUE, reversed_at = NOW(), reversed_by = $1
-                    WHERE  id = $2
-                `, [userId, app.id]);
-            }
-
-            await logAction(userId, ACTIONS.SIDE_FUND_PAYMENT_REVERSED, MODULES.FINANCE, {
-                ipAddress:   ip,
-                recordType:  'side_fund_payment_applications',
-                recordId:    tx.id,
-                newValues:   { applications_reversed: applications.rows.length },
-                description: `Side fund payment reversed alongside transaction ${referenceCode}: ` +
-                             `${applications.rows.length} application(s) undone`,
-                client,
-            });
-
-            sideFundReversed = true;
-        } else {
-            // Predates side_fund_payment_applications (added v1.41.0) —
-            // the envelope balance above was still corrected, but there's
-            // no reliable record of which due(s)/credit this specific
-            // transaction affected, so that part can't be safely undone.
-            sideFundWarning =
-                'This transaction predates side fund reversal tracking — the envelope balance was ' +
-                'corrected, but no linked dues/credit record was found to roll back automatically. ' +
-                'Please review side_fund_dues for this member manually if needed.';
-        }
+        // v1.98.0 — the member's months and credit are reworked from what
+        // is left, oldest month first, instead of undoing only what this
+        // one payment did. Before, reversing the first of two identical
+        // payments re-opened the months and left the second one's credit
+        // standing, and a payment whose credit had been used could not be
+        // reversed at all.
+        const originalRef = (await client.query('SELECT reference_code FROM references_registry WHERE id = $1', [tx.reference_id])).rows[0];
+        const reworked = await reverseSideFundPayment(client, {
+            transactionId: tx.id, amount: txAmount,
+            referenceCode: originalRef ? originalRef.reference_code : null,
+            reversalReference: referenceCode, userId,
+        });
+        await logAction(userId, ACTIONS.SIDE_FUND_PAYMENT_REVERSED, MODULES.FINANCE, {
+            ipAddress:   ip,
+            recordType:  'side_fund_payment_applications',
+            recordId:    tx.id,
+            newValues:   { members: reworked.map(r => ({ user_id: r.userId, amount: r.amount, credit_before: r.creditBefore, credit_after: r.creditAfter, months: r.changed })) },
+            description: `Side fund payment reversed alongside transaction ${referenceCode}: ` +
+                         `${reworked.length} member(s) reworked, oldest month first`,
+            client,
+        });
+        sideFundMembers = reworked;
+        sideFundReversed = true;
     }
 
     // v1.41.0 — Savings. member_savings (written by approveSavingsDeposit,
@@ -2272,7 +2215,7 @@ const performSingleReversal = async (client, tx, { reason, userId, ip }) => {
         client,
     });
 
-    return { transactionId, referenceCode, balanceBefore, balanceAfter, sideFundWarning };
+    return { transactionId, referenceCode, balanceBefore, balanceAfter, sideFundMembers };
 };
 
 const loadTransactionForReversal = async (client, id) => {
@@ -2340,6 +2283,17 @@ const executeReversal = async (client, { transactionId, reason, userId, ip }) =>
     return { tx, group, results, subledger };
 };
 
+// v1.98.0 — a side fund reversal in words, for the approver and the member
+const sideFundMemberText = (m) => (m.changed.length
+    ? `Months: ${m.changed.map(c => `${c.period} paid ${c.before} → ${c.after}`).join(', ')}. ` : 'No month changes. ') +
+    `Credit ${m.creditBefore} → ${m.creditAfter}.`;
+const sideFundText = (results) => {
+    const rows = results.flatMap(r => r.sideFundMembers || []);
+    if (!rows.length) return null;
+    return `Side fund, ${rows.length === 1 ? 'member' : `${rows.length} members`}: ` +
+        rows.map(m => (rows.length > 1 ? `member #${m.userId} — ` : '') + sideFundMemberText(m)).join(' ');
+};
+
 // ------------------------------------------------------------
 // POST /api/transactions/:id/reverse — ask for a reversal
 // ------------------------------------------------------------
@@ -2367,6 +2321,7 @@ const reverseTransaction = asyncHandler(async (req, res) => {
         const summary = [
             legCount > 1 ? `${legCount} linked ledger entries will be reversed together` : null,
             preview.subledger?.summary || null,
+            sideFundText(preview.results), // v1.98.0 — what happens to the member's months and credit
         ].filter(Boolean).join('; ');
 
         const ins = await client.query(`
@@ -2481,6 +2436,17 @@ const approveReversalRequest = asyncHandler(async (req, res) => {
             description: `Reversal request #${id} approved — ${done.results.map(x => x.referenceCode).join(', ')}`,
             client,
         });
+        // v1.98.0 — the member is told what changed in their side fund
+        for (const x of done.results) {
+            for (const m of x.sideFundMembers || []) {
+                notify({
+                    userId: m.userId, type: 'SIDE_FUND_PAYMENT_REVERSED',
+                    title: 'A side fund payment of yours was reversed',
+                    body: `${m.amount} was reversed (${x.referenceCode}). ${sideFundMemberText(m)}`,
+                    link: '/side-fund?tab=ledger', module: 'FINANCE', recordType: 'transactions', recordId: rr.transaction_id,
+                });
+            }
+        }
         notify({
             userId: rr.requested_by, type: 'REVERSAL_APPROVED', title: 'Your reversal was approved',
             body: `Posted: ${done.results.map(x => x.referenceCode).join(', ')}`,
@@ -2489,7 +2455,7 @@ const approveReversalRequest = asyncHandler(async (req, res) => {
         sendSuccess(res, {
             reversal_references: done.results.map(x => x.referenceCode),
             subledger: done.subledger?.summary || null,
-            warning: done.results.map(x => x.sideFundWarning).filter(Boolean)[0] || undefined,
+            side_fund: sideFundText(done.results) || undefined, // v1.98.0
         }, `Reversal approved and posted: ${done.results.map(x => x.referenceCode).join(', ')}`);
     });
 });

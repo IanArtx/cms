@@ -9,11 +9,18 @@ const { validateRequest, validators, notFutureDate } = require('../middleware/va
 const { authenticate, requireAssignedRole, requireConsent, blockFinanceRestricted, requirePermissions, requireAnyPermission, requireRoles, requireFinancialAccess } = require('../middleware/auth');
 const savingsController = require('../controllers/savingsController');
 const { holdMoneyEntry } = require('../middleware/holdMoneyEntry'); // v1.73.0
+const ledger = require('../controllers/memberLedgerController'); // v1.98.0
 
 router.use(authenticate);
 router.use(requireAssignedRole);
 router.use(requireConsent);
 router.use(blockFinanceRestricted);
+
+// v1.98.0 — the ledger: my own; everyone's for the Treasurer, Assistant
+// Treasurer, Directors and Admin
+router.get('/ledger/me', ledger.savingsMine);
+router.get('/ledger', requireRoles(ledger.LEDGER_ROLES), ledger.savingsAll);
+router.get('/ledger/members/:userId', requireRoles(ledger.LEDGER_ROLES), validators.idParam('userId'), validateRequest, ledger.savingsOne);
 
 // ------------------------------------------------------------
 // STATIC ROUTES — must be declared before any /:id route below,

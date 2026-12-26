@@ -120,7 +120,9 @@ const approvePledgePayment = asyncHandler(async (req, res) => {
         });
 
         sendSuccess(res, result,
-            result.isLate
+            result.isLate && !result.fine
+                ? `Payment recorded and shares issued — ${result.daysLate} day(s) late. No late fine applies.` // v1.98.1
+                : result.isLate
                 ? `Payment recorded — settled ${result.daysLate} day(s) late, a ${result.fine.percentage}% fine (${result.fine.amount}) was assigned.`
                 : 'Payment recorded and shares issued.'
         );
@@ -142,7 +144,7 @@ const getMyPledges = asyncHandler(async (req, res) => {
                (SELECT COALESCE(SUM(f.amount), 0) FROM capital_goal_pledge_payments pp JOIN fines f ON f.id = pp.fine_id
                  WHERE pp.pledge_id = p.id AND f.status = 'OUTSTANDING') AS fines_outstanding,
                mc.period, mc.monthly_target, mc.iteration1_deadline, mc.iteration2_deadline, mc.status AS call_status,
-               g.title AS goal_title, g.goal_type, g.fiscal_year,
+               g.title AS goal_title, g.goal_type, g.fiscal_year, g.fines_enabled, g.round2_fines_enabled,
                cur.code AS currency_code, cur.symbol AS currency_symbol
         FROM   capital_goal_pledges p
         JOIN   references_registry rr        ON rr.id = p.reference_id
@@ -159,6 +161,7 @@ const getMyPledges = asyncHandler(async (req, res) => {
     const openCalls = await query(`
         SELECT mc.id, mc.period, mc.monthly_target, mc.status, mc.iteration1_deadline, mc.iteration2_deadline,
                g.id AS goal_id, g.title AS goal_title, g.goal_type, g.fiscal_year, g.currency_id,
+               g.fines_enabled, g.round2_fines_enabled,
                cur.code AS currency_code
         FROM   capital_goal_monthly_calls mc
         JOIN   capital_goals g   ON g.id = mc.capital_goal_id
@@ -167,6 +170,13 @@ const getMyPledges = asyncHandler(async (req, res) => {
         AND    g.status = 'ACTIVE'
         ORDER  BY mc.period
     `);
+
+    // v1.98.1 — would a late payment be fined? (company switch, goal, round)
+    const fineSettings = await capitalGoalCallService.getFineSettings({ query });
+    const finedIfLate = (row, iteration) => {
+        const f = capitalGoalCallService.goalFines(fineSettings, row);
+        return Number(iteration) === 2 ? f.round2 : f.round1;
+    };
 
     const withEligibility = await Promise.all(openCalls.rows.map(async (call) => {
         const iteration = call.status === 'ITERATION_1' ? 1 : 2;
@@ -194,13 +204,14 @@ const getMyPledges = asyncHandler(async (req, res) => {
         return {
             ...call,
             iteration,
+            fined_if_late: finedIfLate(call, iteration),
             already_pledged: already.rows.length > 0,
             eligible,
             baseline,
         };
     }));
 
-    sendSuccess(res, { my_pledges: pledges.rows, open_calls: withEligibility });
+    sendSuccess(res, { my_pledges: pledges.rows.map((p) => ({ ...p, fined_if_late: finedIfLate(p, p.iteration) })), open_calls: withEligibility });
 });
 
 // ============================================================

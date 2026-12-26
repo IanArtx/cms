@@ -67,7 +67,11 @@ const buildParties = async (client, parties, { snapshotPrefix = 'doc', snapshot 
         if (!u) continue;
         const e = byUser.get(id);
         let signatureUrl = null;
-        if (u.signature_path) {
+        // v1.95.0 — a signature the system prints by itself (receipts,
+        // forms) only while the person's consent to electronic signatures
+        // is valid; otherwise the name and position stand without it
+        const consented = await require('./esignConsentService').hasValidConsent(client, id);
+        if (u.signature_path && consented) {
             signatureUrl = u.signature_path;
             if (snapshot) {
                 try {
@@ -83,6 +87,7 @@ const buildParties = async (client, parties, { snapshotPrefix = 'doc', snapshot 
             name: `${u.first_name} ${u.last_name}`,
             position: u.position || null,
             signature_url: signatureUrl,
+            ...(u.signature_path && !consented ? { signature_withheld: 'no consent to electronic signatures' } : {}),
             at: e.at ? new Date(e.at).toISOString() : new Date().toISOString(),
         });
     }

@@ -1816,6 +1816,20 @@ const heldInBooks = async ({ daily = false } = {}) => {
         series.set(m, { inv: r2(inv), mmf: r2(mmf) });
     }
     const nowM = months.length ? series.get(months[months.length - 1]) : { inv: 0, mmf: 0 };
+    // v1.99.0 — the same total, one row per investment and fund (statistics: largest holding)
+    const items = [];
+    for (const [id, b] of invBal) {
+        const i = invById.get(id);
+        if ((i && i.closed_on) || Math.abs(b) < 0.005) continue;
+        items.push({ kind: 'INVESTMENT', id: id || null, name: i ? i.name : 'Not linked to an investment', type: i ? i.investment_type : null, value: r2(b) });
+    }
+    for (const f of funds) {
+        const b = fundBal.get(f.id) || 0;
+        if (f.closed_on || Math.abs(b) < 0.005) continue;
+        const rate = f.currency_id === F ? 1 : rateAt.get(`${f.currency_id}|${monthOf(today)}`);
+        if (rate != null) items.push({ kind: 'MMF', id: f.id, name: f.name, type: 'MMF', value: r2(b * rate) });
+    }
+    items.sort((a, b) => b.value - a.value);
 
     // ---- closed investments: result at closure, and anything left over ----
     const results = (await query(`
@@ -1874,7 +1888,7 @@ const heldInBooks = async ({ daily = false } = {}) => {
         byMonth.set(m, { inv: cur.inv - prev.inv, mmf: cur.mmf - prev.mmf });
         prev = cur;
     }
-    return { byMonth, now: nowM, closed, closedSummary: { count: closed.length, result: totalResult, losses }, unconverted };
+    return { byMonth, now: nowM, items, closed, closedSummary: { count: closed.length, result: totalResult, losses }, unconverted };
 };
 
 const getTotalsOverTime = asyncHandler(async (req, res) => {
@@ -3519,6 +3533,7 @@ const getInvestmentDocuments = asyncHandler(async (req, res) => {
 });
 
 module.exports = {
+    heldInBooks, // v1.99.0
     getInvestmentDocuments, // v1.88.0
     getInvestmentLedger, classifyInvestmentExpense, // v1.80.0
     postInvestmentFunding, // v1.80.0 — used by paid requisitions

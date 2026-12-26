@@ -673,6 +673,55 @@ export const certifiedResolutionTemplate = (data) => {
 };
 
 // ============================================================
+// 8. CONSENT TO THE USE OF ELECTRONIC SIGNATURES (v1.95.0)
+// Signed by the member in the system, renewed every year (or six
+// months). The text is the wording as it stood when they signed it,
+// with their name, position and the dates filled in.
+// ============================================================
+export const esignConsentTemplate = (data) => {
+    const c = companyOf(data);
+    const s = data.signer || {};
+    const lines = String(data.text || '').split(/\n+/).map(l => l.trim()).filter(Boolean);
+    // the first line is the title; numbered paragraphs keep their number in bold
+    const title = lines.length && /^[A-Z0-9 ,.'’()-]+$/.test(lines[0]) ? lines.shift() : 'CONSENT TO THE USE OF ELECTRONIC SIGNATURES';
+    const paras = lines.map((l) => {
+        const m = l.match(/^(\d+)\.\s+([^.]+\.)\s*(.*)$/);
+        return m ? `<p><strong>${esc(m[1])}. ${esc(m[2])}</strong> ${esc(m[3])}</p>` : `<p>${esc(l)}</p>`;
+    }).join('');
+    const period = Number(data.period_months) === 6 ? 'six months' : 'one year';
+    const body = `
+        <div class="stat-head">
+            <div class="doc">${esc(title)}</div>
+            <div class="co" style="margin-top:8px;">${esc(c.company_name).toUpperCase()}</div>
+            ${c.registration_number ? `<div class="reg">(Registration No. ${esc(c.registration_number)})</div>` : ''}
+        </div>
+        <div class="kv">
+            <div>Name</div><div>${esc(s.name)}</div>
+            <div>Position</div><div>${esc(s.position || 'Member')}</div>
+            <div>In force</div><div>${plainDate(data.valid_from)} to ${plainDate(data.valid_until)} (${period})</div>
+            <div>Form</div><div class="code">${esc(data.form_reference || '')}${data.wording_version ? ` · wording version ${esc(data.wording_version)}` : ''}</div>
+        </div>
+        ${paras}
+        <div class="signature-section">
+            <table style="width:100%;border-collapse:collapse;font-family:Arial,sans-serif;font-size:11px;">
+                <tr>
+                    <td style="border:none;width:55%;vertical-align:bottom;padding:0 12px 0 0;">
+                        ${data.signature_url ? `<img src="${docKit.resolveUploadUrl(data.signature_url)}" alt="Signature" style="height:46px;max-width:220px;display:block;" />` : ''}
+                        <div style="border-top:1px solid #111;padding-top:4px;margin-top:2px;"><strong>${esc(s.name)}</strong><br/>${esc(s.position || 'Member')}</div>
+                    </td>
+                    <td style="border:none;vertical-align:bottom;padding:0;">
+                        <div>Signed electronically on <strong>${dateTime(data.signed_at)}</strong></div>
+                        <div class="muted">after signing in with their own account</div>
+                    </td>
+                </tr>
+            </table>
+        </div>
+        <p class="digital-note">This form was signed in the company's management system and is kept under Documents › Compliance › Consents › E-signature. ${data.renews ? 'It renews the consent given before it. ' : ''}It ends on ${plainDate(data.valid_until)} unless it is renewed or withdrawn earlier; a withdrawal is recorded in the register of consents and does not affect documents signed before it.</p>
+    `;
+    return shell({ title: `Consent to electronic signatures — ${s.name || ''}`, docLabel: 'Consent to Electronic Signatures', reference: data.form_reference, date: data.signed_at || data.generated_date, body });
+};
+
+// ============================================================
 // Dispatch by template_data.doc_kind (DocumentsPage reopens a saved
 // document with this) and by document_type.
 // ============================================================
@@ -684,6 +733,7 @@ export const GOVERNANCE_RENDERERS = {
     RESOLUTION: meetingResolutionTemplate,
     WRITTEN: writtenResolutionTemplate,
     CERTIFIED: certifiedResolutionTemplate,
+    ESIGN_CONSENT: esignConsentTemplate, // v1.95.0
 };
 export const GOVERNANCE_DOCUMENT_TYPES = {
     NOTICE: 'NOTICE_OF_MEETING',
@@ -693,6 +743,7 @@ export const GOVERNANCE_DOCUMENT_TYPES = {
     RESOLUTION: 'RESOLUTION',
     WRITTEN: 'WRITTEN_RESOLUTION',
     CERTIFIED: 'CERTIFIED_RESOLUTION',
+    ESIGN_CONSENT: 'ESIGN_CONSENT',
 };
 export const renderGovernanceDocument = (data) => {
     const fn = GOVERNANCE_RENDERERS[data && data.doc_kind];
@@ -709,6 +760,7 @@ export const governanceDocTitle = (kind, data) => {
     case 'RESOLUTION': return `${KIND_LABEL[r.kind] || 'Resolution'} ${r.resolution_number} — ${r.title}`;
     case 'WRITTEN': return `${KIND_LABEL[r.kind] || 'Written Resolution'} ${r.resolution_number} — ${r.title}`;
     case 'CERTIFIED': return `Certified copy — ${r.resolution_number} — ${r.title}`;
+    case 'ESIGN_CONSENT': return `Consent to electronic signatures — ${(data.signer || {}).name || ''}`;
     default: return 'Document';
     }
 };

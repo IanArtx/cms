@@ -2190,6 +2190,7 @@ const lodgeProxy = asyncHandler(async (req, res) => {
         let signedAt = null;
         if (!onBehalf) {
             if (b.confirm !== true && b.confirm !== 'true') throw createError.badRequest('Tick the box to sign the form of proxy.');
+            await require('../services/esignConsentService').assertConsent(client, memberId); // v1.95.0
             const parties = await signatoryService.buildParties(client, [{ action: 'Signed by', userId: memberId, at: new Date() }], { snapshotPrefix: `proxy-${m.id}-${memberId}` });
             if (!parties[0] || !parties[0].signature_url) throw createError.badRequest('Draw your signature first (your picture › My profile › Signature) — it signs the form.');
             signatureUrl = parties[0].signature_url;

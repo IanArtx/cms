@@ -38,6 +38,10 @@ const assertNotOwnApproval = (req, userIds, label = 'item') => {
     const me = req.user?.id;
     const ids = (userIds || []).filter(x => x !== null && x !== undefined).map(Number);
     if (ids.includes(Number(me))) {
+        // v1.99.0 — kept, so that Statistics › Figures to look at can show it to the Directors
+        const { logAction, ACTIONS, MODULES } = require('./auditService');
+        logAction(me, ACTIONS.OWN_APPROVAL_BLOCKED, MODULES.SYSTEM, { ipAddress: req.ip, status: 'WARNING', description: `Tried to approve their own ${label}; the system blocked it` })
+            .then(() => require('./statisticsFlagsService').ownApprovalSeen()).catch(() => {});
         throw createError.forbidden(
             `You created or benefit from this ${label}, so someone else must approve it. ` +
             '(Only an Admin can approve their own items.)');

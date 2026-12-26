@@ -73,6 +73,9 @@ const DEFAULT_FINE_SETTINGS = {
     fine_percentage_within_grace: 5,
     fine_percentage_after_grace: 10,
     iteration2_window_days: 7,
+    reserve_confirm_days: 7, // v1.97.0
+    add_more_days: 3,        // v1.97.0
+    fines_enabled: true,     // v1.98.1
 };
 
 const getFineSettings = async (client) => {
@@ -84,8 +87,23 @@ const getFineSettings = async (client) => {
         fine_percentage_within_grace:  parseFloat(row.fine_percentage_within_grace),
         fine_percentage_after_grace:   parseFloat(row.fine_percentage_after_grace),
         iteration2_window_days:        parseInt(row.iteration2_window_days),
+        // v1.97.0 — round 2 asks each reserve to be confirmed
+        reserve_confirm_days:          parseInt(row.reserve_confirm_days, 10) || DEFAULT_FINE_SETTINGS.reserve_confirm_days,
+        add_more_days:                 parseInt(row.add_more_days, 10) || DEFAULT_FINE_SETTINGS.add_more_days,
+        // v1.98.1 — the company switch: off = no late fine on any goal
+        fines_enabled:                 row.fines_enabled !== false,
     };
 };
+
+// v1.98.1 — do late fines apply to this goal now? The company switch
+// first, then the goal's own. Round 2 also needs the goal's round-2 fines.
+const goalFines = (settings, goal) => {
+    const round1 = settings.fines_enabled !== false && !!goal && goal.fines_enabled !== false;
+    return { round1, round2: round1 && !!goal.round2_fines_enabled };
+};
+const loadGoalFines = async (client, goalId) => goalFines(
+    await getFineSettings(client),
+    (await client.query('SELECT * FROM capital_goals WHERE id = $1', [goalId])).rows[0]);
 
 // ============================================================
 // CAPITAL GOAL TRACKING ON/OFF (v1.51.0) — company-wide toggle. A
@@ -678,14 +696,26 @@ const settleApprovedContributionIntoPledge = async (client, {
         }
     }
 
-    // Lateness — only ever meaningful (and only ever fined) for
-    // iteration 1, judged against that month's own deadline. Same rule
+    // Lateness — judged against that month's own deadline. Same rule
     // whether the payment arrived via manual approval or an ordinary
     // contribution that happened to settle this pledge automatically.
+    // v1.97.0 — a round-2 amount the member confirmed is judged against
+    // the round-2 deadline, and fined only when the goal has round-2
+    // fines turned on (off by default).
     let isLate = false;
     let daysLate = null;
-    if (pledge.iteration === 1 && !isAllocation) {
-        daysLate = daysBetween(monthlyCall.iteration1_deadline, effectiveDate);
+    let fineDeadline = null;
+    // v1.98.1 — fines can be off for the company or for this goal: the
+    // payment is still marked late, but nothing is fined.
+    const finesOn = isAllocation ? { round1: false, round2: false } : await loadGoalFines(client, capitalGoal.id);
+    if (!isAllocation) {
+        if (pledge.iteration === 1) fineDeadline = monthlyCall.iteration1_deadline;
+        else if (monthlyCall.round2_confirm_by && monthlyCall.iteration2_deadline) {
+            fineDeadline = monthlyCall.iteration2_deadline;
+        }
+    }
+    if (fineDeadline) {
+        daysLate = daysBetween(fineDeadline, effectiveDate);
         isLate = daysLate > 0;
     }
 
@@ -706,9 +736,9 @@ const settleApprovedContributionIntoPledge = async (client, {
     ]);
     const paymentId = paymentResult.rows[0].id;
 
-    // --- Fine (iteration 1, late tranches only) ---
+    // --- Fine (late tranches only: round 1, or round 2 when turned on) ---
     let fine = null;
-    if (isLate) {
+    if (isLate && (pledge.iteration === 2 ? finesOn.round2 : finesOn.round1)) {
         const fineSettings = await getFineSettings(client);
         const finePercentage = daysLate <= fineSettings.grace_days
             ? fineSettings.fine_percentage_within_grace
@@ -726,9 +756,9 @@ const settleApprovedContributionIntoPledge = async (client, {
             RETURNING id
         `, [
             fineRefId, pledge.user_id,
-            `Capital goal call for ${monthlyCall.period} settled ${daysLate} day(s) late`,
+            `Capital goal call for ${monthlyCall.period}${pledge.iteration === 2 ? ' (round 2)' : ''} settled ${daysLate} day(s) late`,
             pledge.currency_id, fineAmount,
-            monthlyCall.iteration1_deadline, requestedAmount, finePercentage, approvedByUserId,
+            fineDeadline, requestedAmount, finePercentage, approvedByUserId,
         ]);
         const fineId = fineResult.rows[0].id;
         await linkReferenceToRecord(client, fineRefId, fineId);
@@ -965,7 +995,7 @@ const attributeDirectContributionToPrimaryGoal = async (client, {
     const normalizedDate = normalizeDateInput(contributionDate);
     let capitalGoal = null;
     if (capitalGoalId) {
-        const g = await client.query(`SELECT * FROM capital_goals WHERE id = $1 AND status <> 'CANCELLED'`, [capitalGoalId]);
+        const g = await client.query(`SELECT * FROM capital_goals WHERE id = $1 AND status NOT IN ('CANCELLED', 'PROPOSED', 'REJECTED')`, [capitalGoalId]);
         if (!g.rows.length) throw createError.badRequest('The capital goal chosen does not exist or was cancelled.');
         capitalGoal = g.rows[0];
     } else {
@@ -1236,9 +1266,37 @@ const processIteration1Deadline = async (client, monthlyCall) => {
     const deadline2 = toISODate(addDaysUTC(monthlyCall.iteration1_deadline, iteration2_window_days));
 
     // v1.93.0 — round 2 is made from the reserves: the shortfall (this
-    // month's + any carried forward) is asked of the members who reserved
-    // something, in proportion to their reserves, never more than each
-    // one reserved. Nobody pledges again.
+    // month's + any carried forward) is shared among the members who
+    // reserved something, in proportion to their reserves, never more
+    // than each one reserved. Nobody pledges again.
+    // v1.97.0 — each member is now ASKED: they confirm, change (up to
+    // what the month still needs) or drop it within the days set (7);
+    // only a confirmed amount is owed. The round-2 payment deadline comes
+    // after the days to answer.
+    if (await reserveRequestsReady(client)) {
+        const fs = await getFineSettings(client);
+        const today = new Date().toISOString().slice(0, 10);
+        const d1 = normalizeDateInput(monthlyCall.iteration1_deadline);
+        const start = today > d1 ? today : d1;
+        const confirmBy = toISODate(addDaysUTC(start, fs.reserve_confirm_days));
+        const payBy = toISODate(addDaysUTC(confirmBy, fs.iteration2_window_days));
+        await client.query(`
+            UPDATE capital_goal_monthly_calls
+            SET    status = 'ITERATION_2', iteration2_deadline = $1, round2_from_reserves = TRUE,
+                   round2_need_goal = $3, round2_confirm_by = $4
+            WHERE  id = $2
+        `, [payBy, monthlyCall.id, round4(ctx.combinedTarget), confirmBy]);
+        const asked = await askReserves(client, { ...monthlyCall, round2_confirm_by: confirmBy, iteration2_deadline: payBy }, ctx.combinedTarget);
+        await logAction(null, ACTIONS.CAPITAL_GOAL_CALL_ITERATION2_OPENED, MODULES.FINANCE, {
+            recordType: 'capital_goal_monthly_calls',
+            recordId:   monthlyCall.id,
+            description: `Round 2 opened for ${monthlyCall.period}: short ${round2(ctx.combinedTarget)} ` +
+                `(own shortfall ${round2(ctx.ownShortfall)} + backlog ${round2(ctx.backlog)}); ` +
+                `${asked.length} member(s) asked to confirm ${round2(asked.reduce((s, a) => s + a.askedGoal, 0))} of their reserves by ${confirmBy}; pay by ${payBy}`,
+            client,
+        });
+        return { opened: true, ...ctx, iteration2Deadline: payBy, confirmBy, fromReserves: true, asked };
+    }
     if (await reservesReady(client)) {
         await client.query(`
             UPDATE capital_goal_monthly_calls
@@ -1370,9 +1428,390 @@ const callReserves = async (client, monthlyCall, needGoal, deadline2) => {
     return called;
 };
 
+// ============================================================
+// v1.97.0 — ROUND 2 ASKS EACH RESERVE TO BE CONFIRMED
+// When a month falls short, every member with a reserve is asked for
+// their share of what is short (in proportion to the reserves, never
+// more than their own reserve). They answer within the days set (7):
+//   • Confirm      — the amount asked is locked in as owed (a round-2
+//                    pledge); fined if late only when the goal has
+//                    round-2 fines on.
+//   • Change       — any amount down, or up to what the month still
+//                    needs; locked in the same way.
+//   • I can't      — the reserve is dropped; the answer is kept.
+//   • (no answer)  — dropped after the last day, kept as "no answer".
+// When everyone has answered and the month is still short, those who
+// confirmed are asked once, optionally, whether they can add more.
+// Every question and answer stays in capital_goal_reserve_requests for
+// the statistics. Nothing here touches the books: a payment is still
+// recorded the usual way against the round-2 pledge.
+// ============================================================
+let reserveRequestsCache = null;
+const reserveRequestsReady = async (client) => {
+    if (reserveRequestsCache !== null) return reserveRequestsCache;
+    const r = await client.query(`SELECT 1 FROM information_schema.tables WHERE table_name = 'capital_goal_reserve_requests'`);
+    reserveRequestsCache = r.rows.length > 0;
+    return reserveRequestsCache;
+};
+const floor2 = (n) => Math.floor((Number(n) + 1e-9) * 100) / 100;
+const todayISO = () => new Date().toISOString().slice(0, 10);
+const currencyCode = async (client, id) => ((await client.query('SELECT code FROM currencies WHERE id = $1', [id])).rows[0] || {}).code || '';
+const LOCKED = ['CONFIRMED', 'CHANGED'];
+
+// What round 2 still needs, in the goal's currency: what it had to find
+// less every amount already confirmed (except `exceptRequestId`).
+const round2Remaining = async (client, monthlyCall, exceptRequestId = null) => {
+    const need = parseFloat(monthlyCall.round2_need_goal || 0);
+    const r = await client.query(`
+        SELECT COALESCE(SUM(confirmed_amount * rate_to_goal), 0) AS s
+        FROM   capital_goal_reserve_requests
+        WHERE  monthly_call_id = $1 AND status = ANY($2) AND ($3::int IS NULL OR id <> $3)`,
+    [monthlyCall.id, LOCKED, exceptRequestId]);
+    return Math.max(0, round4(need - parseFloat(r.rows[0].s)));
+};
+
+const askReserves = async (client, monthlyCall, needGoal) => {
+    const rows = await heldReserves(client, monthlyCall.id);
+    const goal = (await client.query('SELECT id, title, currency_id FROM capital_goals WHERE id = $1', [monthlyCall.capital_goal_id])).rows[0];
+    const asOf = normalizeDateInput(monthlyCall.iteration1_deadline);
+    const reserves = [];
+    for (const p of rows) {
+        let rate = 1; // pledge currency → goal currency
+        if (p.currency_id !== goal.currency_id) {
+            try { rate = await getExchangeRateOn(client, p.currency_id, goal.currency_id, asOf); } catch { continue; } // no rate: left out
+        }
+        reserves.push({ p, rate, goalValue: parseFloat(p.reserved_amount) * rate });
+    }
+    const totalGoal = reserves.reduce((s, r) => s + r.goalValue, 0);
+    const toAsk = Math.min(Math.max(0, needGoal), totalGoal);
+    const asked = [];
+    for (const r of reserves) {
+        const shareGoal = totalGoal > 0 ? toAsk * (r.goalValue / totalGoal) : 0;
+        const amount = Math.min(parseFloat(r.p.reserved_amount), round2(shareGoal / r.rate));
+        if (amount < 0.01) {
+            await client.query(`UPDATE capital_goal_pledges SET reserve_status = 'RELEASED' WHERE id = $1`, [r.p.id]);
+            continue;
+        }
+        const exists = await client.query(
+            'SELECT id FROM capital_goal_pledges WHERE monthly_call_id = $1 AND user_id = $2 AND iteration = 2', [monthlyCall.id, r.p.user_id]);
+        if (exists.rows.length) continue; // already has a round-2 pledge (made before)
+        const ins = await client.query(`
+            INSERT INTO capital_goal_reserve_requests
+                (monthly_call_id, user_id, kind, source_pledge_id, currency_id, reserved_amount, asked_amount, rate_to_goal, answer_by)
+            VALUES ($1, $2, 'RESERVE', $3, $4, $5, $6, $7, $8)
+            ON CONFLICT (monthly_call_id, user_id, kind) DO NOTHING
+            RETURNING id`,
+        [monthlyCall.id, r.p.user_id, r.p.id, r.p.currency_id, r.p.reserved_amount, amount, r.rate, monthlyCall.round2_confirm_by]);
+        if (!ins.rows.length) continue;
+        const cur = await currencyCode(client, r.p.currency_id);
+        notify({
+            userId: r.p.user_id, type: 'CAPITAL_GOAL_RESERVE_ASKED',
+            title: `Round 2 for ${monthlyCall.period}: can you still give ${cur} ${round2(amount)}?`,
+            body: `${monthlyCall.period} (${goal.title}) fell short after round 1. Of the ${cur} ${round2(parseFloat(r.p.reserved_amount))} you reserved, ` +
+                `${cur} ${round2(amount)} is asked of you. Please confirm it, change it, or say you can't, by ${normalizeDateInput(monthlyCall.round2_confirm_by)}. ` +
+                `Nothing is owed until you confirm; with no answer it is dropped.`,
+            link: `/capital-goals/reserve/${ins.rows[0].id}`, module: 'FINANCE',
+            recordType: 'capital_goal_reserve_requests', recordId: ins.rows[0].id,
+        });
+        asked.push({ requestId: ins.rows[0].id, userId: r.p.user_id, amount, askedGoal: amount * r.rate });
+    }
+    return asked;
+};
+
+const lockRequestRow = async (client, requestId) => {
+    const r = await client.query('SELECT * FROM capital_goal_reserve_requests WHERE id = $1 FOR UPDATE', [requestId]);
+    if (!r.rows.length) throw createError.notFound('This round-2 question was not found.');
+    return r.rows[0];
+};
+
+// Answer a question: answer = CONFIRM | CHANGE | DECLINE.
+const answerReserveRequest = async (client, { requestId, userId, answer, amount, note }) => {
+    if (!(await reserveRequestsReady(client))) throw createError.badRequest('Run the database updater (v1.97.0) first.');
+    const req = await lockRequestRow(client, requestId);
+    if (req.user_id !== userId) throw createError.forbidden('Only the member asked can answer this.');
+    if (req.status !== 'WAITING') throw createError.badRequest(`This was already answered (${req.status.toLowerCase().replace('_', ' ')}).`);
+    const call = (await client.query('SELECT * FROM capital_goal_monthly_calls WHERE id = $1 FOR UPDATE', [req.monthly_call_id])).rows[0];
+    if (call.status !== 'ITERATION_2') throw createError.badRequest('Round 2 of this month is closed.');
+    if (todayISO() > normalizeDateInput(req.answer_by)) {
+        throw createError.badRequest(`The last day to answer was ${normalizeDateInput(req.answer_by)}.`);
+    }
+    const cur = await currencyCode(client, req.currency_id);
+    const goal = (await client.query('SELECT * FROM capital_goals WHERE id = $1', [call.capital_goal_id])).rows[0];
+    const cleanNote = note ? String(note).trim().slice(0, 500) : null;
+
+    if (answer === 'DECLINE') {
+        await client.query(`UPDATE capital_goal_reserve_requests SET status = 'DECLINED', answered_at = NOW(), note = $2 WHERE id = $1`, [req.id, cleanNote]);
+        if (req.kind === 'RESERVE' && req.source_pledge_id) {
+            await client.query(`UPDATE capital_goal_pledges SET reserve_status = 'DROPPED' WHERE id = $1`, [req.source_pledge_id]);
+        }
+        await logAction(userId, ACTIONS.CAPITAL_GOAL_CALL_PLEDGE_SUBMITTED, MODULES.FINANCE, {
+            recordType: 'capital_goal_reserve_requests', recordId: req.id,
+            description: `Round 2 (${call.period}): ${req.kind === 'RESERVE' ? 'reserve dropped — the member cannot give it' : 'declined to add more'}` +
+                ` (${cur} ${round2(parseFloat(req.asked_amount))} asked)${cleanNote ? `: ${cleanNote}` : ''}`,
+            client,
+        });
+        await afterRound2Answer(client, call.id);
+        return { status: 'DECLINED', message: req.kind === 'RESERVE' ? 'Your reserve is dropped — nothing is owed on it. Thank you for answering.' : 'Noted — nothing more is asked of you.' };
+    }
+
+    if (answer !== 'CONFIRM' && answer !== 'CHANGE') throw createError.badRequest('Answer with confirm, change or decline.');
+    const rate = parseFloat(req.rate_to_goal) || 1;
+    const remaining = await round2Remaining(client, call, req.id);
+    const cap = floor2(remaining / rate);
+    if (cap < 0.01) {
+        await client.query(`UPDATE capital_goal_reserve_requests SET status = 'RELEASED', answered_at = NOW() WHERE id = $1`, [req.id]);
+        if (req.kind === 'RESERVE' && req.source_pledge_id) await client.query(`UPDATE capital_goal_pledges SET reserve_status = 'RELEASED' WHERE id = $1`, [req.source_pledge_id]);
+        return { status: 'RELEASED', message: 'Others have already covered what the month needed — nothing is owed on your reserve.' };
+    }
+    let value;
+    let changed;
+    if (answer === 'CONFIRM') {
+        if (req.kind === 'ADD_MORE') throw createError.badRequest('Type how much more you can add.');
+        value = Math.min(round2(parseFloat(req.asked_amount)), cap);
+        changed = value < round2(parseFloat(req.asked_amount)) - 0.001;
+    } else {
+        value = round2(parseFloat(amount));
+        if (!(value > 0)) throw createError.badRequest('Type an amount above 0, or choose "I can\'t".');
+        if (value > cap + 0.001) {
+            throw createError.badRequest(`The month still needs only ${cur} ${cap.toLocaleString('en-US', { minimumFractionDigits: 2 })} — you can confirm up to that.`);
+        }
+        changed = Math.abs(value - round2(parseFloat(req.asked_amount))) > 0.001 || req.kind === 'ADD_MORE';
+    }
+    const status = changed && req.kind === 'RESERVE' ? 'CHANGED' : 'CONFIRMED';
+
+    // Lock it in as owed: the round-2 pledge.
+    let pledgeId;
+    let referenceCode;
+    const existing = (await client.query(
+        'SELECT * FROM capital_goal_pledges WHERE monthly_call_id = $1 AND user_id = $2 AND iteration = 2 FOR UPDATE', [call.id, userId])).rows[0];
+    if (existing) {
+        const newPledged = round4(parseFloat(existing.pledged_amount) + value);
+        const st = parseFloat(existing.amount_settled) >= newPledged - 0.0001 ? 'FULFILLED' : (parseFloat(existing.amount_settled) > 0 ? 'PARTIAL' : 'PENDING');
+        await client.query(`UPDATE capital_goal_pledges SET pledged_amount = $2, offered_amount = COALESCE(offered_amount, 0) + $3, status = $4 WHERE id = $1`,
+            [existing.id, newPledged, value, st]);
+        pledgeId = existing.id;
+        referenceCode = ((await client.query('SELECT reference_code FROM references_registry WHERE id = $1', [existing.reference_id])).rows[0] || {}).reference_code;
+    } else {
+        const ref = await generateReference(client, MODULE_CODES.CAPITAL_GOAL, 'CALL', 'capital_goal_pledges', userId);
+        const ins = await client.query(`
+            INSERT INTO capital_goal_pledges (
+                reference_id, monthly_call_id, user_id, iteration, currency_id, pledged_amount, baseline_amount_snapshot,
+                status, offered_amount, accepted_at, source_pledge_id)
+            VALUES ($1, $2, $3, 2, $4, $5, $6, 'PENDING', $5, NOW(), $7) RETURNING id`,
+        [ref.referenceId, call.id, userId, req.currency_id, value, round2(parseFloat(req.asked_amount)), req.source_pledge_id]);
+        await linkReferenceToRecord(client, ref.referenceId, ins.rows[0].id);
+        pledgeId = ins.rows[0].id;
+        referenceCode = ref.referenceCode;
+    }
+    if (req.kind === 'RESERVE' && req.source_pledge_id) {
+        await client.query(`
+            UPDATE capital_goal_pledges SET reserve_status = 'CALLED', reserve_called_amount = LEAST(reserved_amount, $2) WHERE id = $1`,
+        [req.source_pledge_id, value]);
+    }
+    await client.query(`
+        UPDATE capital_goal_reserve_requests SET status = $2, confirmed_amount = $3, answered_at = NOW(), note = $4, round2_pledge_id = $5 WHERE id = $1`,
+    [req.id, status, value, cleanNote, pledgeId]);
+    await logAction(userId, ACTIONS.CAPITAL_GOAL_CALL_PLEDGE_SUBMITTED, MODULES.FINANCE, {
+        recordType: 'capital_goal_reserve_requests', recordId: req.id,
+        newValues: { kind: req.kind, asked: parseFloat(req.asked_amount), confirmed: value, status },
+        description: `Round 2 (${call.period}): ${req.kind === 'RESERVE' ? 'reserve' : 'more'} ${status === 'CHANGED' ? 'changed and confirmed' : 'confirmed'} — ` +
+            `${cur} ${round2(value)} now owed (${referenceCode}), pay by ${normalizeDateInput(call.iteration2_deadline)}`,
+        client,
+    });
+    const fines = goal && goalFines(await getFineSettings(client), goal).round2;
+    notify({
+        userId, type: 'CAPITAL_GOAL_RESERVE_CONFIRMED',
+        title: `${cur} ${round2(value)} confirmed for round 2 of ${call.period}`,
+        body: `You confirmed ${cur} ${round2(value)}. It is now owed — please pay it by ${normalizeDateInput(call.iteration2_deadline)}` +
+            `${fines ? '; a late payment is fined as in round 1' : '; no late fine applies to this goal in round 2'}. Reference: ${referenceCode}.`,
+        link: `/capital-goals/reserve/${req.id}`, module: 'FINANCE', recordType: 'capital_goal_pledges', recordId: pledgeId,
+    });
+    await afterRound2Answer(client, call.id);
+    return { status, confirmed: value, pledgeId, referenceCode, payBy: normalizeDateInput(call.iteration2_deadline), finesOn: !!fines };
+};
+
+// After an answer (or an expiry): release the questions no longer
+// needed; once every reserve has answered and the month is still
+// short, ask those who confirmed — once — whether they can add more.
+const afterRound2Answer = async (client, monthlyCallId) => {
+    const call = (await client.query('SELECT * FROM capital_goal_monthly_calls WHERE id = $1', [monthlyCallId])).rows[0];
+    if (!call || call.status !== 'ITERATION_2' || !call.round2_confirm_by) return;
+    const remaining = await round2Remaining(client, call);
+    if (remaining < 0.005) {
+        const open = (await client.query(`
+            UPDATE capital_goal_reserve_requests SET status = 'RELEASED', answered_at = NOW()
+            WHERE  monthly_call_id = $1 AND status = 'WAITING' RETURNING *`, [call.id])).rows;
+        for (const q of open) {
+            if (q.kind === 'RESERVE' && q.source_pledge_id) await client.query(`UPDATE capital_goal_pledges SET reserve_status = 'RELEASED' WHERE id = $1`, [q.source_pledge_id]);
+            notify({
+                userId: q.user_id, type: 'CAPITAL_GOAL_CALL_RESERVE_RELEASED',
+                title: `Round 2 for ${call.period} is covered`,
+                body: `The others have confirmed what ${call.period} still needed, so nothing is asked of you any more. Nothing is owed on it.`,
+                link: '/capital-goals?tab=mine', module: 'FINANCE', recordType: 'capital_goal_reserve_requests', recordId: q.id,
+            });
+        }
+        return;
+    }
+    if (call.round2_add_more_sent_at) return;
+    const waiting = await client.query(`SELECT 1 FROM capital_goal_reserve_requests WHERE monthly_call_id = $1 AND kind = 'RESERVE' AND status = 'WAITING' LIMIT 1`, [call.id]);
+    if (waiting.rows.length) return;
+    const confirmers = (await client.query(`
+        SELECT * FROM capital_goal_reserve_requests
+        WHERE  monthly_call_id = $1 AND kind = 'RESERVE' AND status = ANY($2) ORDER BY id`, [call.id, LOCKED])).rows;
+    const payBy = normalizeDateInput(call.iteration2_deadline);
+    const fs = await getFineSettings(client);
+    let answerBy = toISODate(addDaysUTC(todayISO(), fs.add_more_days));
+    if (answerBy > payBy) answerBy = payBy;
+    await client.query('UPDATE capital_goal_monthly_calls SET round2_add_more_sent_at = NOW() WHERE id = $1', [call.id]);
+    if (!confirmers.length || todayISO() > payBy) return;
+    for (const c of confirmers) {
+        const rate = parseFloat(c.rate_to_goal) || 1;
+        const upTo = floor2(remaining / rate);
+        if (upTo < 0.01) continue;
+        const ins = await client.query(`
+            INSERT INTO capital_goal_reserve_requests (monthly_call_id, user_id, kind, source_pledge_id, currency_id, reserved_amount, asked_amount, rate_to_goal, answer_by)
+            VALUES ($1, $2, 'ADD_MORE', $3, $4, 0, $5, $6, $7)
+            ON CONFLICT (monthly_call_id, user_id, kind) DO NOTHING RETURNING id`,
+        [call.id, c.user_id, c.source_pledge_id, c.currency_id, upTo, rate, answerBy]);
+        if (!ins.rows.length) continue;
+        const cur = await currencyCode(client, c.currency_id);
+        notify({
+            userId: c.user_id, type: 'CAPITAL_GOAL_RESERVE_ADD_MORE',
+            title: `${call.period} is still ${cur} ${upTo.toLocaleString('en-US')} short — can you add more?`,
+            body: `Thank you for confirming your reserve. Some members could not give theirs, so ${call.period} is still short. ` +
+                `If you can, add any amount up to ${cur} ${upTo.toLocaleString('en-US')} by ${answerBy}. This is optional — nothing more is owed unless you confirm.`,
+            link: `/capital-goals/reserve/${ins.rows[0].id}`, module: 'FINANCE', recordType: 'capital_goal_reserve_requests', recordId: ins.rows[0].id,
+        });
+    }
+};
+
+// Questions past their last day end as "no answer" (a reserve is then
+// dropped). `all` ends every waiting one of the month (round 2 closing).
+const expireReserveRequests = async (client, { monthlyCallId = null, all = false } = {}) => {
+    if (!(await reserveRequestsReady(client))) return 0;
+    const rows = (await client.query(`
+        UPDATE capital_goal_reserve_requests SET status = 'NO_ANSWER', answered_at = NOW()
+        WHERE  status = 'WAITING' AND ($1::int IS NULL OR monthly_call_id = $1) AND ($2::boolean OR answer_by < $3::date)
+        RETURNING *`, [monthlyCallId, all, todayISO()])).rows;
+    const calls = new Set();
+    for (const q of rows) {
+        calls.add(q.monthly_call_id);
+        if (q.kind === 'RESERVE' && q.source_pledge_id) {
+            await client.query(`UPDATE capital_goal_pledges SET reserve_status = 'DROPPED' WHERE id = $1 AND reserve_status = 'HELD'`, [q.source_pledge_id]);
+            notify({
+                userId: q.user_id, type: 'CAPITAL_GOAL_RESERVE_DROPPED',
+                title: 'Your round-2 reserve was dropped (no answer)',
+                body: `No answer came by ${normalizeDateInput(q.answer_by)}, so the reserve asked of you is dropped. Nothing is owed on it.`,
+                link: '/capital-goals?tab=mine', module: 'FINANCE', recordType: 'capital_goal_reserve_requests', recordId: q.id,
+            });
+        }
+    }
+    if (!all) for (const id of calls) await afterRound2Answer(client, id);
+    return rows.length;
+};
+
+// ---- reading -------------------------------------------------
+const REQUEST_SELECT = `
+    SELECT q.*, mc.period, mc.status AS call_status, mc.iteration2_deadline::text AS pay_by, mc.round2_confirm_by::text AS confirm_by,
+           mc.round2_need_goal, mc.capital_goal_id, g.title AS goal_title, g.round2_fines_enabled, g.fines_enabled,
+           gc.code AS goal_currency_code, c.code AS currency_code, q.answer_by::text AS answer_by_text,
+           u.first_name || ' ' || u.last_name AS member_name,
+           rp.amount_settled AS round2_paid, rp.pledged_amount AS round2_owed, rp.status AS round2_status, rr.reference_code AS round2_reference
+    FROM   capital_goal_reserve_requests q
+    JOIN   capital_goal_monthly_calls mc ON mc.id = q.monthly_call_id
+    JOIN   capital_goals g ON g.id = mc.capital_goal_id
+    JOIN   currencies gc ON gc.id = g.currency_id
+    JOIN   currencies c ON c.id = q.currency_id
+    JOIN   users u ON u.id = q.user_id
+    LEFT JOIN capital_goal_pledges rp ON rp.id = q.round2_pledge_id
+    LEFT JOIN references_registry rr ON rr.id = rp.reference_id`;
+
+const shapeRequest = async (client, q, withCap) => {
+    const out = {
+        id: q.id, kind: q.kind, status: q.status, period: q.period, goal_id: q.capital_goal_id, goal_title: q.goal_title,
+        monthly_call_id: q.monthly_call_id,
+        member_name: q.member_name, user_id: q.user_id, currency_code: q.currency_code, goal_currency_code: q.goal_currency_code,
+        reserved_amount: parseFloat(q.reserved_amount), asked_amount: parseFloat(q.asked_amount),
+        confirmed_amount: q.confirmed_amount === null ? null : parseFloat(q.confirmed_amount),
+        answer_by: q.answer_by_text, answered_at: q.answered_at, note: q.note, created_at: q.created_at,
+        confirm_by: q.confirm_by, pay_by: q.pay_by, call_status: q.call_status, round2_fines_enabled: goalFines(await getFineSettings(client), q).round2, // v1.98.1 — really in force
+        round2_pledge_id: q.round2_pledge_id, round2_reference: q.round2_reference,
+        round2_owed: q.round2_owed === null ? null : parseFloat(q.round2_owed), round2_paid: q.round2_paid === null ? null : parseFloat(q.round2_paid),
+        round2_status: q.round2_status,
+    };
+    if (withCap) {
+        const call = (await client.query('SELECT * FROM capital_goal_monthly_calls WHERE id = $1', [q.monthly_call_id])).rows[0];
+        const rate = parseFloat(q.rate_to_goal) || 1;
+        out.need_goal = parseFloat(call.round2_need_goal || 0);
+        out.remaining_goal = await round2Remaining(client, call);
+        out.max_amount = floor2((await round2Remaining(client, call, q.id)) / rate);
+        out.can_answer = q.status === 'WAITING' && call.status === 'ITERATION_2' && todayISO() <= q.answer_by_text;
+        const fs = await getFineSettings(client);
+        out.fine_rule = { grace_days: fs.grace_days, within: fs.fine_percentage_within_grace, after: fs.fine_percentage_after_grace };
+    }
+    return out;
+};
+
+const getMyReserveRequests = async (client, userId) => {
+    if (!(await reserveRequestsReady(client))) return [];
+    const r = await client.query(`${REQUEST_SELECT} WHERE q.user_id = $1 ORDER BY (q.status = 'WAITING') DESC, q.id DESC LIMIT 100`, [userId]);
+    const out = [];
+    for (const q of r.rows) out.push(await shapeRequest(client, q, q.status === 'WAITING'));
+    return out;
+};
+
+const getReserveRequest = async (client, requestId) => {
+    if (!(await reserveRequestsReady(client))) throw createError.badRequest('Run the database updater (v1.97.0) first.');
+    const r = await client.query(`${REQUEST_SELECT} WHERE q.id = $1`, [requestId]);
+    if (!r.rows.length) throw createError.notFound('This round-2 question was not found.');
+    return shapeRequest(client, r.rows[0], true);
+};
+
+// Everyone's questions and answers for one month (goal information is
+// visible to every member — Ian, 23 Dec 2026).
+const getCallReserveRequests = async (client, monthlyCallId) => {
+    if (!(await reserveRequestsReady(client))) return { requests: [], summary: null };
+    const call = (await client.query('SELECT * FROM capital_goal_monthly_calls WHERE id = $1', [monthlyCallId])).rows[0];
+    if (!call) throw createError.notFound('Monthly capital call not found');
+    const r = await client.query(`${REQUEST_SELECT} WHERE q.monthly_call_id = $1 ORDER BY q.kind DESC, q.id`, [monthlyCallId]);
+    const requests = [];
+    for (const q of r.rows) requests.push(await shapeRequest(client, q, false));
+    const sumGoal = (pred, field) => round2(r.rows.filter(pred).reduce((s, q) => s + parseFloat(q[field] || 0) * parseFloat(q.rate_to_goal || 1), 0));
+    return {
+        requests,
+        summary: call.round2_confirm_by ? {
+            need_goal: round2(parseFloat(call.round2_need_goal || 0)),
+            remaining_goal: round2(await round2Remaining(client, call)),
+            asked_goal: sumGoal(q => q.kind === 'RESERVE', 'asked_amount'),
+            confirmed_goal: sumGoal(q => LOCKED.includes(q.status), 'confirmed_amount'),
+            dropped_goal: sumGoal(q => q.kind === 'RESERVE' && ['DECLINED', 'NO_ANSWER'].includes(q.status), 'asked_amount'),
+            waiting: r.rows.filter(q => q.status === 'WAITING').length,
+            confirm_by: normalizeDateInput(call.round2_confirm_by), pay_by: normalizeDateInput(call.iteration2_deadline),
+            add_more_sent: !!call.round2_add_more_sent_at,
+        } : null,
+    };
+};
+
+// Round-2 fines on one goal (Treasurer, Assistant Treasurer, Admin).
+const setRound2Fines = async (client, { goalId, enabled, reason, userId }) => {
+    const g = (await client.query('SELECT id, title, round2_fines_enabled FROM capital_goals WHERE id = $1 FOR UPDATE', [goalId])).rows[0];
+    if (!g) throw createError.notFound('Capital goal not found');
+    if (!reason || String(reason).trim().length < 3) throw createError.badRequest('Give a reason.');
+    await client.query('UPDATE capital_goals SET round2_fines_enabled = $2 WHERE id = $1', [goalId, !!enabled]);
+    await logAction(userId, ACTIONS.SYSTEM_CONFIG_CHANGED, MODULES.FINANCE, {
+        recordType: 'capital_goals', recordId: goalId,
+        oldValues: { round2_fines_enabled: g.round2_fines_enabled }, newValues: { round2_fines_enabled: !!enabled },
+        description: `Round-2 fines on "${g.title}" turned ${enabled ? 'on' : 'off'}: ${String(reason).trim()}`,
+        client,
+    });
+    return { round2_fines_enabled: !!enabled };
+};
+
 // Called once a monthly call's iteration-2 deadline has passed —
 // simply closes the round out. No further iterations.
 const processIteration2Deadline = async (client, monthlyCallId) => {
+    // v1.97.0 — any question still waiting ends as "no answer" first
+    if (await reserveRequestsReady(client)) await expireReserveRequests(client, { monthlyCallId, all: true });
     await client.query("UPDATE capital_goal_monthly_calls SET status = 'CLOSED' WHERE id = $1", [monthlyCallId]);
 };
 
@@ -1414,6 +1853,10 @@ const catchUpMonthlyCalls = async (client, capitalGoalId) => {
             await processIteration1Deadline(client, callResult.rows[0]);
             iteration1Processed++;
         }
+
+        // v1.97.0 — round-2 questions past their last day: no answer
+        const openR2 = await client.query(`SELECT id FROM capital_goal_monthly_calls WHERE capital_goal_id = $1 AND status = 'ITERATION_2'`, [capitalGoalId]);
+        for (const row of openR2.rows) await expireReserveRequests(client, { monthlyCallId: row.id });
 
         const dueIteration2 = await client.query(`
             SELECT id FROM capital_goal_monthly_calls
@@ -1556,6 +1999,7 @@ module.exports = {
     catchUpMonthlyCalls,
     computeGoalContributionStats,
     getFineSettings,
+    goalFines, // v1.98.1
     getCapitalGoalSettings,
     isCapitalGoalTrackingEnabled,
     effectivePeriodOf,
@@ -1565,6 +2009,8 @@ module.exports = {
     getHistoricalContributionsByUser,
     goalColumnReady, goalContributions, unpledgedForPeriod, // v1.90.0
     splitOffer, releaseReserves, callReserves, reservesReady, checkChosenPledge, settleContributionIntoChosenPledge, // v1.93.0
+    reserveRequestsReady, askReserves, answerReserveRequest, afterRound2Answer, expireReserveRequests, // v1.97.0
+    getMyReserveRequests, getReserveRequest, getCallReserveRequests, setRound2Fines, round2Remaining,  // v1.97.0
     allocateAcrossPeriodsOldestFirst,
     DEFAULT_FINE_SETTINGS,
     DEFAULT_CAPITAL_GOAL_SETTINGS,

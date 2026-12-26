@@ -45,6 +45,9 @@ const verifyEmailConnection = async () => {
 //       attachments: [{ filename: 'report.pdf', path: '/path/to/file' }]
 //   });
 // ============================================================
+// v1.100.0 — System health counts emails sent and refused (numbers only)
+const count = (what) => { try { require('../services/systemHealthService').count(what); } catch { /* never stops an email */ } };
+
 const sendEmail = async ({ to, subject, html, text, attachments = [] }) => {
     // Lazily required to avoid a require-cycle at module load time
     // (emailTemplates.js only needs the database, so this direction is safe).
@@ -68,6 +71,7 @@ const sendEmail = async ({ to, subject, html, text, attachments = [] }) => {
 
     try {
         const info = await transporter.sendMail(mailOptions);
+        count('emails_sent');
         logger.info('Email sent successfully', {
             to,
             subject,
@@ -75,6 +79,7 @@ const sendEmail = async ({ to, subject, html, text, attachments = [] }) => {
         });
         return { success: true, messageId: info.messageId };
     } catch (err) {
+        count('emails_failed');
         logger.error('Failed to send email', { to, subject, error: err.message });
         return { success: false, error: err.message };
     }

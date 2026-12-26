@@ -525,7 +525,7 @@ const AuditorPortalPage = () => {
                         ))}
                     </ul>
                 )}
-                <form onSubmit={handleAddComment} className="flex items-start gap-2">
+                <form data-no-review onSubmit={handleAddComment} className="flex items-start gap-2">
                     <textarea className="input flex-1" rows={2}
                         placeholder={canStage ? 'Add a comment...' : 'Complete your profile to add comments'}
                         disabled={!canStage}

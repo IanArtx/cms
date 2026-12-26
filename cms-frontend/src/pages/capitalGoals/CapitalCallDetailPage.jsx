@@ -208,7 +208,7 @@ const ApproveModal = ({ isOpen, onClose, onSuccess, pledge, accounts }) => {
                             <h2 className="text-lg font-semibold text-gray-900 mb-1">Payment Recorded</h2>
                             <p className="text-sm text-gray-400 mb-4">
                                 {result.isLate
-                                    ? `Settled ${result.daysLate} day(s) late.`
+                                    ? `Settled ${result.daysLate} day(s) late.${result.fine ? '' : ' No late fine applies.'}`
                                     : 'Settled on time — no fine.'}
                             </p>
                             {result.isLate && result.fine && (
@@ -426,6 +426,7 @@ const CapitalCallDetailPage = () => {
     const [currencies, setCurrencies] = useState([]);
     const [pledgeTarget, setPledgeTarget] = useState(null);
     const [memberFilter, setMemberFilter] = useState('');
+    const [round2, setRound2] = useState(null);      // v1.97.0 — the reserve questions and answers
 
     const load = useCallback(async () => {
         try {
@@ -437,6 +438,7 @@ const CapitalCallDetailPage = () => {
             setCall(callRes.data.data);
             setStatus(statusRes.data.data);
             capitalGoalCallsAPI.getCallMembers(id).then(r => setMembers(r.data.data)).catch(() => {});
+            capitalGoalCallsAPI.getCallReserveRequests(id).then(r => setRound2(r.data.data)).catch(() => {});
             capitalGoalsAPI.getOverview()
                 .then(r => setGlance((r.data.data.goals || []).find(g => g.id === callRes.data.data.goal_id) || null))
                 .catch(() => {});
@@ -623,7 +625,9 @@ const CapitalCallDetailPage = () => {
                                                     <span className="font-mono">{p.reference_code}</span>
                                                     {' · '}{p.iteration === 2 ? (p.source_pledge_id ? 'round 2 (reserve) · ' : 'round 2 · ') : ''}
                                                     {formatNumber(p.pledged_amount)} {p.currency_code}
-                                                    {p.reserved_amount > 0 && <span className="text-gray-400"> (+{formatNumber(p.reserved_amount)} reserved, {String(p.reserve_status || '').toLowerCase()})</span>}
+                                                    {p.reserved_amount > 0 && (p.reserve_in_pledge
+                                                        ? <span className="text-gray-400"> ({formatNumber(p.pledged_amount - p.reserved_amount)} accepted + {formatNumber(p.reserved_amount)} reserve called, before v1.93)</span>
+                                                        : <span className="text-gray-400"> (+{formatNumber(p.reserved_amount)} reserved, {String(p.reserve_status || '').toLowerCase()})</span>)}
                                                     {p.waiting_claim && <span className="text-amber-700"> · says paid {formatNumber(p.waiting_claim.amount)}</span>}
                                                     {' · '}<span className="lowercase">{p.is_system_generated ? 'made by the system' : p.status}</span>
                                                     {p.status === 'PARDONED' && p.pardon_reason && <span className="block whitespace-normal text-gray-400">pardoned: {p.pardon_reason}</span>}
@@ -653,6 +657,53 @@ const CapitalCallDetailPage = () => {
                         </table>
                     </div>
                     <p className="text-[11px] text-gray-400 mt-2">Amounts in {call.currency_code}; payments in another currency are converted at the rate used when they were approved.</p>
+                </div>
+            )}
+
+            {/* v1.97.0 — round 2: every reserve question and its answer (visible to everyone) */}
+            {round2 && round2.summary && (
+                <div className="card mb-6" id="round2">
+                    <h3 className="section-title mb-1">Round 2 — reserves asked and answered</h3>
+                    <p className="text-xs text-gray-400 mb-3">
+                        Each member with a reserve was asked to confirm, change or drop it by {formatDate(round2.summary.confirm_by)}; a confirmed amount is owed by {formatDate(round2.summary.pay_by)}.
+                        No answer counts as dropped. Every answer is kept.
+                    </p>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4 text-sm">
+                        <div><span className="block text-xs text-gray-400">Round 2 had to find</span><strong>{money(round2.summary.need_goal, call.currency_code)}</strong></div>
+                        <div><span className="block text-xs text-gray-400">Confirmed</span><strong className="text-green-700">{money(round2.summary.confirmed_goal, call.currency_code)}</strong></div>
+                        <div><span className="block text-xs text-gray-400">Dropped</span><strong className="text-red-600">{money(round2.summary.dropped_goal, call.currency_code)}</strong></div>
+                        <div><span className="block text-xs text-gray-400">Still short</span><strong>{money(round2.summary.remaining_goal, call.currency_code)}</strong>{round2.summary.waiting > 0 && <span className="block text-[11px] text-gray-400">{round2.summary.waiting} still to answer</span>}</div>
+                    </div>
+                    {round2.requests.length === 0 ? <p className="text-sm text-gray-500">Nobody had a reserve to ask.</p> : (
+                        <div className="overflow-x-auto">
+                            <table className="min-w-full text-sm">
+                                <thead>
+                                    <tr className="text-left text-xs text-gray-400 border-b border-gray-100">
+                                        <th className="py-2 pr-4">Member</th><th className="py-2 pr-4">Question</th><th className="py-2 pr-4">Reserved</th>
+                                        <th className="py-2 pr-4">Asked</th><th className="py-2 pr-4">Answer</th><th className="py-2 pr-4">Confirmed</th><th className="py-2">When</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-gray-50">
+                                    {round2.requests.map(q => (
+                                        <tr key={q.id}>
+                                            <td className="py-2 pr-4 text-gray-900">{q.member_name}</td>
+                                            <td className="py-2 pr-4 text-gray-500">{q.kind === 'ADD_MORE' ? 'Add more? (optional)' : 'Reserve'}</td>
+                                            <td className="py-2 pr-4 text-gray-500">{q.kind === 'ADD_MORE' ? '—' : `${formatNumber(q.reserved_amount)} ${q.currency_code}`}</td>
+                                            <td className="py-2 pr-4 text-gray-500">{q.kind === 'ADD_MORE' ? `up to ${formatNumber(q.asked_amount)}` : formatNumber(q.asked_amount)}</td>
+                                            <td className="py-2 pr-4">
+                                                <span className={`text-xs font-medium ${['CONFIRMED', 'CHANGED'].includes(q.status) ? 'text-green-700' : ['DECLINED', 'NO_ANSWER'].includes(q.status) ? 'text-red-600' : 'text-gray-500'}`}>
+                                                    {({ WAITING: `Waiting (by ${formatDate(q.answer_by)})`, CONFIRMED: 'Confirmed', CHANGED: 'Changed', DECLINED: q.kind === 'ADD_MORE' ? 'No more' : "Can't — dropped", NO_ANSWER: q.kind === 'ADD_MORE' ? 'No answer' : 'No answer — dropped', RELEASED: 'Not needed' })[q.status] || q.status}
+                                                </span>
+                                                {q.note && <span className="block text-[11px] text-gray-400">“{q.note}”</span>}
+                                            </td>
+                                            <td className="py-2 pr-4 text-gray-900">{q.confirmed_amount != null ? `${formatNumber(q.confirmed_amount)} ${q.currency_code}` : '—'}</td>
+                                            <td className="py-2 text-xs text-gray-400">{q.answered_at ? formatDate(q.answered_at) : '—'}</td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
                 </div>
             )}
 
@@ -686,9 +737,11 @@ const CapitalCallDetailPage = () => {
                                         <td className="py-2 pr-4 text-gray-900">{p.member_name}</td>
                                         <td className="py-2 pr-4 text-gray-500">{p.iteration}{p.source_pledge_id ? <span className="block text-[10px]">from reserve</span> : ''}{p.allocated_from_earlier ? <span className="block text-[10px]">earlier money</span> : ''}</td>
                                         <td className="py-2 pr-4 text-gray-500">{formatNumber(p.offered_amount ?? p.pledged_amount)}</td>
-                                        <td className="py-2 pr-4 text-gray-900 font-medium">{formatNumber(p.pledged_amount)} {p.currency_code}</td>
+                                        <td className="py-2 pr-4 text-gray-900 font-medium">{p.reserve_in_pledge
+                                            ? <>{formatNumber(p.pledged_amount - p.reserved_amount)} {p.currency_code}<span className="block text-[10px] text-gray-400 font-normal">{formatNumber(p.pledged_amount)} owed with the reserve</span></>
+                                            : <>{formatNumber(p.pledged_amount)} {p.currency_code}</>}</td>
                                         <td className="py-2 pr-4 text-gray-500">{parseFloat(p.reserved_amount || 0) > 0
-                                            ? <>{formatNumber(p.reserved_amount)}<span className="block text-[10px] lowercase">{p.reserve_status === 'CALLED' ? `${formatNumber(p.reserve_called_amount)} called` : p.reserve_status}</span></>
+                                            ? <>{formatNumber(p.reserved_amount)}<span className="block text-[10px] lowercase">{p.reserve_status === 'CALLED' ? `${formatNumber(p.reserve_called_amount)} called${p.reserve_in_pledge ? ' (before v1.93)' : ''}` : p.reserve_status}</span></>
                                             : '—'}</td>
                                         <td className="py-2 pr-4 text-green-600">{formatNumber(p.amount_settled)}</td>
                                         <td className="py-2 pr-4"><StatusBadge status={p.status} label={p.status === 'PENDING' && p.accepted_at ? 'ACCEPTED' : null} />

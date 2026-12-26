@@ -1,4 +1,4 @@
-# Updating to v1.84.0 + v1.85.0 + v1.85.1 + v1.85.2 + v1.86.0 + v1.86.1 + v1.86.2 + v1.87.0 + v1.87.1 + v1.88.0 + v1.89.0 + v1.90.0 + v1.90.1 + v1.91.0 + v1.92.0 + v1.93.0 + v1.94.0 + v1.94.1 — step by step
+# Updating to v1.84.0 + v1.85.0 + v1.85.1 + v1.85.2 + v1.86.0 + v1.86.1 + v1.86.2 + v1.87.0 + v1.87.1 + v1.88.0 + v1.89.0 + v1.90.0 + v1.90.1 + v1.91.0 + v1.92.0 + v1.93.0 + v1.94.0 + v1.94.1 + v1.95.0 + v1.96.0 + v1.97.0 + v1.98.0 + v1.98.1 + v1.98.2 + v1.98.3 + v1.99.0 + v1.100.0 + v1.100.1 — step by step
 
 This covers **your computer (local)** first, then **both online companies**. Do the local part first: if something goes wrong there, nothing online is affected.
 
@@ -72,6 +72,46 @@ The versions:
 - **v1.94.1** (no database change)
   - The URA return (DT-2002 worksheet) **balances to the shilling**: retained earnings equal Section F line 17, and a rounding difference of a shilling or two goes to Section E 6(b)(vii) "Any other Reserve", with a note. URA's error "The value of Total Liability should be equal to Total Assets" no longer comes up from rounding.
   - Section D warns of shareholders without an address (URA needs every column of an owner's row).
+- **v1.95.0** (database change)
+  - **Consent to electronic signatures, renewed every year.** Each member reads and signs a consent form (their name, position and dates filled in); it is filed under **Documents › Compliance › Consents › E-signature** and lasts a year (the Admin, Secretary or Assistant Secretary can choose six months). Reminders go out 30 and 7 days before it runs out.
+  - **Nobody signs without it.** When someone without a valid consent signs anything, the form opens first; once it is signed, their signing carries on by itself. Receipts and forms the system signs by itself show the signature image only while that person's consent is valid.
+  - **Office › E-signature consents** (Admin, Secretary / Assistant Secretary, Directors): everyone and where they stand, their forms, the period and the wording. **Every wording is kept** as its own version (who, when, why) and can be read or used again.
+- **v1.96.0** (no database change)
+  - **A new look, light and dark:** raised cards and buttons, colour by meaning (amber = I owe, teal = credit, blue = savings and stake, green = money in). It follows the phone's light/dark setting until you choose (Menu › Appearance).
+  - **On phones, a new bottom bar:** Home · To do · + (Quick add) · Alerts · Menu.
+  - **Home:** My stake (only for people who hold shares), this month's call with one-tap Pledge, what I owe / my credit / savings, what is waiting for you; Directors and the Treasury also see Company today. The former dashboard is now **Company dashboard** (/company).
+  - **To do:** everything waiting for you in one list. **My standing:** your position, what you owe, and your transactions.
+  - **Capital goals:** one card per goal with Pledge / Pay; **pledging is a short conversation**, and "I have paid" is in the same chat.
+- **v1.97.0** (database change; one script afterwards)
+  - **Round 2 asks each reserve.** When a month falls short, each member who reserved something above the equal share is asked — in To do and by notification — to **confirm** their share of what is short, **change** it (down, or up to what the month still needs), or say **I can't**. They have **7 days**; no answer counts as dropped. Only a confirmed amount is owed, by the round-2 deadline. Every answer is kept, and everyone can see them on the month's page.
+  - If the month is still short once everyone has answered, those who confirmed are asked **once, optionally**, whether they can add more (3 days).
+  - **Round-2 fines** are a setting on each goal, **off** by default (on the goal's page). When on, a confirmed round-2 amount paid late is fined like round 1.
+  - **Past months:** a one-off script shows pledges from before v1.93 as *accepted + reserve called*. An unpaid reserve stays owed. Nothing paid, owed, fined or booked changes.
+  - **Holding status** (Tax › Settings): Neither / Holding company / Subsidiary / Both, worked out from the related companies recorded; the URA return's Section D Part 1 shows it. Both companies: Neither — nothing to enter.
+- **v1.98.0** (database change; one script afterwards)
+  - **Check before saving:** every form shows all its fields before anything is recorded: *Go back and change* or *Confirm*.
+  - **Capital goals:** a new goal is a proposal until one Director approves it (never the person who entered it). Corrections and cancellations are approved the same way. A cancelled or mistaken goal is kept as a record and no longer blocks a new primary goal.
+  - **Side fund credit:** after a reversal, what the member still has is spread over the months again, oldest first, and only the rest is credit. A script puts right what earlier reversals left.
+  - **Ledgers:** Side fund › Ledger and Savings › Ledger, your own; every member's for the Treasurer, Assistant Treasurer, Directors and Admin.
+  - **Documents › Not in use:** mistakes, duplicates and replaced documents, kept apart. A signed or approved one needs a Director first.
+- **v1.98.1** (database change)
+  - **Late fines can be switched off**, for every capital goal (Settings › Capital Goals) or for one goal (its page › Change; a Director approves). Late payments are still marked late. Both start switched on.
+  - Repaired: the fine rates, grace days and round-2 days in Settings › Capital Goals can be saved again.
+- **v1.98.2** (database change)
+  - **Documentation** of every project, capital goal, investment and money market fund, on its own page, at any time. Print it, save it as PDF, or keep a copy in Documents.
+  - **Final documentation**, filed by the system when it is completed, cancelled, terminated or closed. What ended earlier gets its final one the first night.
+- **v1.98.3** (no database change)
+  - **One Director signs each final documentation**, under Documents › Pending My Signature or on its page. It cannot be signed once a figure has changed; a new final one is filed first.
+- **v1.99.0** (database change)
+  - **Statistics:** the value of one share, how members pay, the capital goals, and your own figures. The small *i* on each chart explains how a figure is worked out. Member by member is for officers only.
+  - **Budget** (Money › Budget): the Treasurer prepares a budget for the financial year, one Director approves it, and it is shown beside the actual figures.
+  - **Figures to look at:** every night the system checks that its figures agree and lists unusual ones. An investment above 40% of the company value warns until a Director or the Treasurer confirms that it is right.
+- **v1.100.0** (database change)
+  - **The other statistics pages:** Money and FX, Investments, Legal deadlines (everyone); Office and governance, System use, System health (officers).
+  - **Legal deadlines** you enter yourself (annual return, licences, data protection), with reminders 30 and 7 days before.
+  - **The manual with pictures:** About & manual › Download manual › With pictures.
+- **v1.100.1** (no database change)
+  - **One look on the computer:** Home, To do, My standing, Alerts, Menu, Capital goals, Statistics and Budget have the blue band and white cards of all the other pages. Phones stay as they are.
 
 > Safety rules
 > - Paste the Render database URL only into your own terminal. Never paste it into a chat or a document.
@@ -93,14 +133,14 @@ In File Explorer, open `company management system\cms`, click the address bar, t
 node update_live_database.js
 ```
 - With no `--url`, it uses the database in `cms\.env` (your local one).
-- It prints the **database name** it reached, then a list of versions. Expect **1.84.0**, **1.85.0**, **1.86.0**, **1.87.0**, **1.88.0**, **1.89.0**, **1.90.0**, **1.91.0**, **1.93.0** and **1.94.0** to show as *missing* (only the ones you have not done yet).
+- It prints the **database name** it reached, then a list of versions. Expect **1.84.0**, **1.85.0**, **1.86.0**, **1.87.0**, **1.88.0**, **1.89.0**, **1.90.0**, **1.91.0**, **1.93.0**, **1.94.0**, **1.95.0**, **1.97.0**, **1.98.0**, **1.98.1**, **1.98.2**, **1.99.0** and **1.100.0** to show as *missing* (only the ones you have not done yet).
 - Write down the database name.
 
 ### A4. Apply the missing updates
 ```
 node update_live_database.js --apply --confirm=<the database name from A3>
 ```
-It should end with **"Database is now at 1.94.0."** Running it again only says "up to date".
+It should end with **"Database is now at 1.100.0."** Running it again only says "up to date".
 
 #### A4a. If it stops with "must be owner of table …" (local only)
 **Why:** some tables or functions in your local database were created by the PostgreSQL administrator account (`postgres`), for example when a file was run in pgAdmin. The system connects as the user in `cms\.env` (`DB_USER`), and PostgreSQL only lets a table's owner change it. Nothing was saved by the failed step.
@@ -121,7 +161,7 @@ It should end with **"Database is now at 1.94.0."** Running it again only says "
    ```
    node update_live_database.js --apply --confirm=<the database name from A3>
    ```
-   It carries on from where it stopped, and must end with "Database is now at 1.94.0."
+   It carries on from where it stopped, and must end with "Database is now at 1.100.0."
 
 If your administrator account is not called `postgres`, add `--admin=<its name>` to both commands. The online (Render) databases do not need this step.
 
@@ -164,6 +204,27 @@ node update_live_database.js --script backfill_v1.85.1_receipt_signatories.js
 - The dry run lists every share purchase receipt with who will appear on it, for example "Recorded by Amy (Assistant Treasurer); Approved by Salomon (Treasurer)".
 - If the list looks right, run the second line. It must end with "✅ Saved — N receipt(s) now list everyone involved."
 - Only the signatories are added; amounts, shares and dates stay as issued. Running it again changes nothing.
+
+### A6c. Pledges of past months shown the new way (v1.97.0)
+```
+node update_live_database.js --script convert_past_pledges_v1.97.0.js --dry-run
+node update_live_database.js --script convert_past_pledges_v1.97.0.js
+```
+- The dry run lists each pledge of a past month that was above that month's equal share, for example "2026-09 Mary One EUR 1,500.00 → accepted 1,000.00 + reserve called 500.00 · paid 1,500.00 · paid in full". A reserve not yet paid says "still owed (stays owed)".
+- Under **2) Checks** every line must say ✅: pledged and paid for each month and each member, the status of every pledge, the payments, the fines and the entries in the books are exactly as before. It must end with "DRY RUN — rolled back, nothing was saved".
+- If the list looks right, run the second line. It must end with "✅ Saved — N pledge(s) now show accepted / reserve called." Running it again finds nothing more to do.
+- "(none — no past pledge was above its month's equal share)" means there is nothing to show differently — that is fine.
+
+### A6d. Side fund months and credit put right (v1.98.0)
+```
+node update_live_database.js --script repair_side_fund_credit_v1.98.0.js --dry-run
+node update_live_database.js --script repair_side_fund_credit_v1.98.0.js
+```
+- First it compares what members paid in, in the books, with their months and credit.
+- Then it lists each member it would put right: the months before and after, and the credit before and after. Check these against what you know, above all the member whose payment was reversed.
+- Under **Checks** the entries in the books, the account balances and the side fund balance must say "unchanged".
+- If it lists **reversed payments it cannot place with certainty**, it does not change them. Send me that list (references and amounts only).
+- "Nothing to put right" means everything is in order. If the list looks right, run the second line.
 
 ### A7. Packages (backend and frontend)
 1. In the terminal in the `cms` folder (the one from A2):
@@ -276,6 +337,67 @@ Start the backend and frontend the way you normally do (for example `npm run dev
     - **Tax › Registration:** the date of incorporation is filled in — **Events › List** has *Anniversary of …*, repeating every year with its next date.
     - **Tax › Settings:** each rate's law now reads e.g. *s.127, Income Tax Act, Cap. 338* (after that version is approved).
 23. **v1.94.1 check:** **Tax › Corporate tax › FY2025/26 › Filing worksheet › Final › Preview** — Sec D-E: line 5 and line 9 are the same number; 6(b)(ix) equals Section F line 17. If a rounding difference was put right, *Notes* says how much and where.
+24. **v1.95.0 checks:**
+    - A red line at the top of every page says you have not given your consent to electronic signatures. Click **Give my consent**: the form shows your name, your position and the dates (today until the day before the same date next year). Tick the box and **Sign the consent** — the line goes away.
+    - **My Profile › My signature:** *Consent to electronic signatures* shows *In force until …* and the form under *My consent forms*; **View** opens it with your signature.
+    - **Documents › Compliance › Consents › E-signature › 2026:** the form is there (as Admin, Secretary or Director; a member without those roles sees only their own, under My Documents).
+    - As another member who has **not** consented, sign something (e.g. a document waiting for their signature): the consent form opens first; after signing it, the signature goes on the document without clicking again.
+    - **Office › E-signature consents:** everyone is listed; *Not given* for those who have not signed. Leave **A consent lasts** on *One year*. Under **Every wording kept** you see *Version 1 · in use*; **Read** shows its text.
+25. **v1.96.0 checks** (on your phone if you can — or make the browser window narrow):
+    - **Home:** your stake (if you hold shares), this month's call, the three tiles, *Waiting for you*. The bottom bar shows Home · To do · + · Alerts · Menu; the numbers on To do and Alerts are right.
+    - Tap the **moon**: the system turns dark; **Menu › Appearance › Same as my phone** goes back to following the phone.
+    - **To do:** each item's button opens the right page.
+    - **+ › Pledge** (when a call is open for you): tap your equal share, read *Here is what that means*, **Send pledge** — the message gives the reference, and the pledge shows under Capital goals › My pledges as before. Then **I have paid** in the same chat: the Treasurer sees it under Approvals.
+    - **Capital goals:** the first tab shows one card per goal; open one — the top shows its progress and this month's call.
+    - On a computer: the side menu has Home, To do, My standing and Company dashboard; **Company dashboard** is the dashboard you had before.
+
+26. **v1.97.0 checks** (best with two or three people, on a test month):
+    - **Settings › Capital goals:** *Round 2 — days to answer the reserve question* shows 7 and *"can you add more?"* shows 3.
+    - **Capital goals › a goal:** the card *Round 2: late fines off* is there for everyone; as the Treasurer, **Turn on** asks for a reason — leave it off unless you agreed otherwise.
+    - When a month goes into round 2 short, each member with a reserve finds **Round 2: can you still give …?** at the top of **To do**. Open it: **Yes, I confirm** · **Change the amount** · **I can't contribute this**. Try a change above what the month needs — it is refused with the amount still needed.
+    - After confirming: the card shows *Owed in round 2*, the pay-by date and whether a late fine applies, with **I have paid** below. After *I can't*: "Your reserve is dropped — nothing is owed on it."
+    - The month's page (**Capital goals › the month**) shows **Round 2 — reserves asked and answered**: had to find, confirmed, dropped, still short, and each member's answer.
+    - **Past months** (after A6c): **My capital calls** shows such a pledge as "1,500.00 → 1,000.00 EUR + 500.00 reserve called (before v1.93)"; *Paid* and *Still owed* are as before.
+    - **Tax › Settings › Holding status:** "No holding company or subsidiary is recorded — the return says Neither." **Tax › Corporate tax › a year › Filing worksheet › Preview › Sec D:** *Part 1 : Holding Status — Neither*; the PDF and Excel show the same.
+
+27. **v1.98.0 checks:**
+    - **Any form** (for example Transactions › Record › Record Contribution): the save button first shows **Check before saving** with every field. *Go back and change* returns to the form with nothing lost.
+    - **Capital goals › New Goal:** it says "Waiting for a Director" and nobody can pledge. As a Director (another person), open it from **To do** and approve. Then **Correct or change** the target: *What will this change?* lists the months; it applies only after a Director approves.
+    - **Cancel Goal**, tick *entered by mistake*, let a Director approve, then propose a new primary goal for the same year: it is accepted.
+    - **Side fund › Ledger** and **Savings › Ledger:** your own; as an officer also *Every member*. The green line says the ledger adds up.
+    - **Side fund reversal** (local test data only): enter the same payment twice and reverse the first. The months stay paid and the credit goes away.
+    - **Documents › All Documents:** the crossed circle marks a document as not in use; it moves to **Not in use** and can be used again.
+
+28. **v1.98.1 checks:**
+    - **Settings › Capital Goals:** change a rate and **Save Changes**: it now saves. Put it back.
+    - The switch **Late fines are ON for capital goals** asks for a reason. While it is off, **Capital goals › a goal** shows *Late fines off*.
+    - **Capital goals › a goal › Late fines › Change:** untick *Late fines apply to this goal*, give the reason, let a Director approve. A payment dated after the deadline then says "No late fine applies".
+
+29. **v1.98.2 checks:**
+    - Open a project, a capital goal, an investment and a money market fund. Each has a **Documentation** card (on a goal: under *Summary*). **Open the documentation** and compare its figures with the page. At the end, *Do the figures agree?* must say *They agree*.
+    - **Keep a copy:** it appears on the card and under **Documents**.
+    - Complete a test project: after a few seconds the card shows **Final**. Re-open the project: it becomes **Earlier final**.
+
+30. **v1.98.3 checks:**
+    - Complete the test project again. As a Director: **To do** shows *Sign: Final documentation …*. Open it: **Read it**, then **Sign**.
+    - The project's **Documentation** card shows *Signed by …, Director*. **Open** it: the signature is at the end.
+
+31. **v1.99.0 checks:**
+    - **Statistics › Figures to look at › Check now.** Then open **Statistics**: it should say *The books agree everywhere*. If a check says *differs*, send me its name and the two figures.
+    - Compare *What one share is worth* with the NAV per share on **Share capital**, and *Collected* with the goal's own page: they must be the same.
+    - Tap the small **i** on a chart: the words, the sum and the months.
+    - As an ordinary member: there is no *Member by member*. **My figures** shows only your own.
+    - **Money › Budget**, as the Treasurer: **Prepare the budget › Start from the actual figures of the last 12 months › Save and send to a Director**. As a Director: approve it from **To do**. The last line must be the profit of the Income Statement.
+    - **Figures to look at › The limits** (Admin or Treasurer): lower *One investment is a large part of the company* until an investment appears. The person who recorded it cannot confirm it; another Director or the Treasurer can, with a reason. Put the limit back.
+
+32. **v1.100.0 checks:**
+    - **Statistics › Money and FX:** *Cash now* must equal the cash in the Balance Sheet. **Figures to look at › Check now** says 13 of 13.
+    - **Statistics › Investments, Office and governance, System use, System health:** open each one. System use and System health start counting from now, so most numbers are still empty.
+    - **Statistics › Legal deadlines:** add a test deadline that repeats every year, click **It is done**, and check that the next one appears. Then take it off with a reason.
+    - As an ordinary member: Office and governance, System use and System health are not in the list.
+    - **About & manual › Download manual › With pictures:** the PDF opens.
+
+33. **v1.100.1 check** (on the computer): open **Home**, **To do**, **Capital goals** and **Statistics**. Each has the blue band at the top and white cards, like Accounts and Transactions. On the phone nothing has changed.
 
 If all of that works, go online.
 
@@ -299,7 +421,7 @@ Use that URL in place of `"…"` below. Keep the quotes.
 node update_live_database.js --url "…"
 node update_live_database.js --url "…" --apply --confirm=<database name it printed>
 ```
-It must end with "Database is now at 1.94.0."
+It must end with "Database is now at 1.100.0."
 
 ### B4. Fixed rate (only if that company still shows the yellow banner)
 ```
@@ -325,7 +447,21 @@ node update_live_database.js --url "…" --script backfill_v1.85.1_receipt_signa
 ```
 Save (the second line) only if the people listed in the dry run look right.
 
-### B6. Repeat B1–B5b for the other company
+### B5c. Pledges of past months shown the new way (v1.97.0)
+```
+node update_live_database.js --url "…" --script convert_past_pledges_v1.97.0.js --dry-run
+node update_live_database.js --url "…" --script convert_past_pledges_v1.97.0.js
+```
+Save (the second line) only if every check in the dry run said ✅.
+
+### B5d. Side fund months and credit put right (v1.98.0)
+```
+node update_live_database.js --url "…" --script repair_side_fund_credit_v1.98.0.js --dry-run
+node update_live_database.js --url "…" --script repair_side_fund_credit_v1.98.0.js
+```
+Save (the second line) only if the members and months in the dry run look right.
+
+### B6. Repeat B1–B5d for the other company
 Use the **other** database's URL.
 
 ---
@@ -336,18 +472,18 @@ Use the **other** database's URL.
 With **GitHub Desktop**:
 1. Open the repository.
 2. Check the list of changed files.
-3. Write the summary `v1.94.1 — URA return balances to the shilling`.
+3. Write the summary `v1.95.0 + v1.96.0 + v1.97.0 + v1.98.0 + v1.98.1 + v1.98.2 + v1.98.3 + v1.99.0 + v1.100.0 + v1.100.1 — e-signature consent; phone-first redesign; round-2 reserves, holding status; corrections (goals, side fund, ledgers, documents); late fines can be switched off; documentation of projects, goals and investments, signed by a Director; statistics, yearly budget, figures to look at, legal deadlines, system use and health; manual with pictures; one look on the computer`.
 4. Click **Commit to main**, then **Push origin**.
 
 Or in a terminal at the project folder:
 ```
 git add -A
-git commit -m "v1.94.1 — URA return balances to the shilling"
+git commit -m "v1.95.0 + v1.96.0 + v1.97.0 + v1.98.0 + v1.98.1 + v1.98.2 + v1.98.3 + v1.99.0 + v1.100.0 + v1.100.1 — e-signature consent; phone-first redesign; round-2 reserves, holding status; corrections (goals, side fund, ledgers, documents); late fines can be switched off; documentation of projects, goals and investments, signed by a Director; statistics, yearly budget, figures to look at, legal deadlines, system use and health; manual with pictures; one look on the computer"
 git push
 ```
 
 ### C2. Wait for Render
-Every service (both backends and both frontends) redeploys by itself. Wait until each one shows **Live** in the Render dashboard. The version shown at the bottom of the menu becomes **1.94.1**.
+Every service (both backends and both frontends) redeploys by itself. Wait until each one shows **Live** in the Render dashboard. The version shown at the bottom of the menu becomes **1.100.1**.
 
 ### C3. Check each backend's Build Command (v1.91.0)
 In the Render dashboard, open each **backend** (company 1 and company 2) › **Settings › Build Command**. It must read:
@@ -395,7 +531,34 @@ If it still says only `npm install`, paste the line above, **Save**, then **Manu
     3. **Tax › Registration:** check the date of incorporation — the yearly anniversary follows it.
     4. **Events:** check that the meetings are in the calendar.
     5. **v1.94.1 — before filing the FY2025/26 return:** download the filing worksheet (Final) again and copy Section E from it — lines 5 and 9 now agree. Ask the shareholders named in the Section D warning to add their address and TIN, then download it once more.
-15. **Settings › Maintenance:** turn it off.
+15. **v1.95.0:**
+    1. **Office › E-signature consents:** read the wording (**Show the wording**). If you want any change, make it there (with a reason) before telling the members — forms already signed keep the words they were signed with.
+    2. Give your own consent (the red line at the top, or My Profile › My signature).
+    3. Tell the members: before their next signature the system shows them a short consent form, once a year; they read it, tick and sign, and their signing carries on. Members who have not drawn a signature yet can draw it in the form. The system also sends each of them a notification asking for it.
+16. **v1.96.0:** tell the members: the system now opens on Home; on a phone the bar at the bottom has Home, To do, + (pledge, I have paid, ask for money), Alerts and Menu; light or dark follows their phone (Menu › Appearance to choose). Pledging is now a short conversation. Nothing else changes in how things are approved or recorded.
+17. **v1.97.0:**
+    1. Make sure B5c (pledges of past months) was saved for this company.
+    2. **Capital goals › each goal:** decide with the Directors whether round-2 fines should be on (off by default) and set it on the goal's page, with the reason.
+    3. Tell the members: when a month falls short, the system asks each member with a reserve to confirm, change or drop it within 7 days (it is in their To do); nothing is owed until they confirm, and no answer counts as dropped. Everyone can see the answers on the month's page.
+    4. **Tax › Settings › Holding status:** nothing to enter (both companies: Neither).
+18. **v1.98.0:**
+    1. Make sure B5d (side fund) was saved for this company, and look at **Side fund › Ledger › Every member**: the green line must say it adds up.
+    2. **Members:** at least two active people need the Director role, because nobody approves their own goal.
+    3. Goals cancelled earlier because of a wrong entry can now be replaced: propose the right one and let a Director approve it.
+    4. Tell the members: every form now shows a last check before saving; goals wait for a Director; the side fund and savings have a ledger.
+19. **v1.98.1:** decide with the Directors whether late fines stay on, for the company (Settings › Capital Goals) and for each goal. Fines already given stay until pardoned under Fines.
+20. **v1.98.2:** the day after the update, open a project, goal or investment that ended earlier: its **Documentation** card must show **Final**. If a check there says *They differ*, send me the reference and the two figures.
+21. **v1.98.3:** the Directors sign the final documentations of what ended earlier (Documents › Pending My Signature). They read each one first; one Director is enough.
+22. **v1.99.0:**
+    1. **Statistics › Figures to look at › Check now**, and look at what it lists.
+    2. The Treasurer prepares the budget for 2026/27 and a Director approves it.
+    3. If one investment is above 40% on purpose, a Director or the Treasurer who did not record it confirms it with the reason.
+23. **v1.100.0:**
+    1. **Statistics › Legal deadlines:** add the annual return, the data protection registration and the trading licence with their real days. Ask a lawyer and an accountant to confirm them.
+    2. If it lists days that passed and were in fact done, record them on their own page (tax payment, return of allotment, resolution filed).
+    3. As Admin, look at the newest backup on Render and note it under **Statistics › System health**. Plan a first test of restoring one.
+    4. Tell the members where the manual with pictures is. Tell them too that System use counts totals only and never who looked at what.
+24. **Settings › Maintenance:** turn it off.
 
 ## Part E — Afterwards, with URSB
 1. For every allotment marked **"Rate correction"**, file the return of allotment with URSB.

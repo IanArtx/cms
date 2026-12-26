@@ -19,6 +19,7 @@ import { PlusIcon, Cog6ToothIcon, BanknotesIcon, CheckCircleIcon, ArrowDownTrayI
 import { txFromRow, transactionTemplate, printDocument } from '../../utils/exportUtils';
 import DocumentPreviewModal from '../../components/common/DocumentPreviewModal';
 import { useTabParam } from '../../hooks/useTabParam'; // v1.71.0 — tab kept in the address
+import MemberLedger from '../../components/ledger/MemberLedger'; // v1.98.0
 
 // ============================================================
 // SETTINGS / ACTIVATION MODAL — Admin/Treasurer
@@ -1332,6 +1333,11 @@ const SideFundPage = () => {
                     className={`tab ${activeTab === 'mine' ? 'tab-active' : ''}`}>
                     My Dues
                 </button>
+                {/* v1.98.0 — every movement, with a running balance */}
+                <button onClick={() => setActiveTab('ledger')}
+                    className={`tab ${activeTab === 'ledger' ? 'tab-active' : ''}`}>
+                    Ledger
+                </button>
                 {canView && (
                     <>
                         <button onClick={() => setActiveTab('all')}
@@ -1372,6 +1378,8 @@ const SideFundPage = () => {
                     searchPlaceholder="Search my dues..."
                 />
             )}
+
+            {activeTab === 'ledger' && <MemberLedger api={sideFundAPI} fund="side" />}
 
             {activeTab === 'all' && canView && (
                 <>

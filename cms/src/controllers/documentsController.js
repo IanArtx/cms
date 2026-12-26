@@ -14,6 +14,7 @@
 const { query, withTransaction } = require('../config/database');
 const documentLinks = require('../services/documentLinksService'); // v1.78.0
 const { asyncHandler, createError } = require('../utils/errors');
+const { notify } = require('../services/notificationService'); // v1.98.0
 const { sendSuccess, sendCreated, sendPaginated, getPagination } = require('../utils/response');
 const { logAction, ACTIONS, MODULES } = require('../services/auditService');
 const { generateReference, linkReferenceToRecord, MODULE_CODES } = require('../services/referenceService');
@@ -111,9 +112,20 @@ const ARCHIVE_TYPES = ['REGISTRATION', 'TAX_FILING', 'MOU', 'ACT', 'LICENSE', 'C
 const TREASURY_ROLES = ['Treasurer', 'Assistant Treasurer', 'Admin'];
 const isTreasury = (req) => (req.user.roles || []).some(r => TREASURY_ROLES.includes(r));
 
-const assertPersonalDocumentAccess = (req, ownerUserId) => {
+// v1.95.0 — a member's consent to electronic signatures is also a
+// personal document: its owner, the Admin, the Secretary / Assistant
+// Secretary and the Directors open it (not Treasury).
+const ESIGN_VIEWER_ROLES = ['Admin', 'Secretary', 'Assistant Secretary', 'Director'];
+const isEsignViewer = (req) => (req.user.roles || []).some(r => ESIGN_VIEWER_ROLES.includes(r));
+
+const assertPersonalDocumentAccess = (req, ownerUserId, documentType = null) => {
     if (ownerUserId === null || ownerUserId === undefined) return;
-    if (ownerUserId === req.user.id || isTreasury(req)) return;
+    if (ownerUserId === req.user.id) return;
+    if (documentType === 'ESIGN_CONSENT') {
+        if (isEsignViewer(req)) return;
+        throw createError.forbidden('This is a member\'s consent to electronic signatures. Only the member, the Admin, the Secretary, the Assistant Secretary and the Directors can open it.');
+    }
+    if (isTreasury(req)) return;
     throw createError.forbidden('This is a personal document. Only its owner and Treasury can open it.');
 };
 
@@ -491,10 +503,13 @@ const signDocument = asyncHandler(async (req, res) => {
     const docResult = await query('SELECT id, title, status, document_type FROM documents WHERE id = $1', [id]);
     if (docResult.rows.length === 0) throw createError.notFound('Document not found');
     const doc = docResult.rows[0];
+    if (['SUPERSEDED', 'DELETED'].includes(doc.status)) throw createError.badRequest('This document is no longer in use, so it cannot be signed.'); // v1.98.0
 
-    const { allSigned, signerName } = await withTransaction(async (client) =>
-        signSlot(client, { targetType: 'DOCUMENT', targetId: doc.id, userId: req.user.id })
-    );
+    const { allSigned, signerName } = await withTransaction(async (client) => {
+        // v1.98.3 — a final documentation is signed only while its figures are still true
+        if (doc.document_type === 'LIFECYCLE_REPORT') await require('../services/lifecycleReportService').assertMaySign(client, doc.id);
+        return signSlot(client, { targetType: 'DOCUMENT', targetId: doc.id, userId: req.user.id });
+    });
 
     await logAction(req.user.id, ACTIONS.DOCUMENT_SIGNED, MODULES.DOCUMENTS, {
         ipAddress:   req.ip,
@@ -966,7 +981,11 @@ const appendVisibility = (req, conditions, params) => {
     // v1.67.0 — personal documents (a member's own Share Purchase
     // Receipts) never appear in the shared list; they live in
     // GET /mine (owner) and GET /share-receipts (Treasury) only.
-    conditions.push('d.owner_user_id IS NULL');
+    // v1.95.0 — except consents to electronic signatures, which the
+    // Admin, Secretary / Assistant Secretary and Directors see in their
+    // category (Compliance › Consents › E-signature › year).
+    if (isEsignViewer(req)) conditions.push(`(d.owner_user_id IS NULL OR d.document_type = 'ESIGN_CONSENT')`);
+    else conditions.push('d.owner_user_id IS NULL');
     // Finance-restricted staff (Administrative Officer): hide Financial-
     // category documents (and sub-categories) unless individually
     // granted via staff_document_grants. Joined against category_paths'
@@ -1206,6 +1225,7 @@ const getAllDocuments = asyncHandler(async (req, res) => {
             d.related_record_type,
             d.related_record_id,
             d.category_id,
+            to_jsonb(d) ->> 'unused_status' AS unused_status, to_jsonb(d) ->> 'unused_kind' AS unused_kind, d.created_by, -- v1.98.0
             -- v1.94.0 — a statutory document and the Act it cites (re-issue it
             -- when a newer version of the Act has been adopted)
             (d.template_data ? 'doc_kind') AS statutory,
@@ -1276,7 +1296,7 @@ const getDocumentById = asyncHandler(async (req, res) => {
         throw createError.notFound('Document not found');
     }
 
-    assertPersonalDocumentAccess(req, result.rows[0].owner_user_id);
+    assertPersonalDocumentAccess(req, result.rows[0].owner_user_id, result.rows[0].document_type);
     await assertDocumentVisible(req, id, result.rows[0].category_full_abbreviation);
 
     // v1.78.0 — connected transactions (details only for people with
@@ -1319,7 +1339,7 @@ const downloadDocument = asyncHandler(async (req, res) => {
     }
     const doc = result.rows[0];
 
-    assertPersonalDocumentAccess(req, doc.owner_user_id);
+    assertPersonalDocumentAccess(req, doc.owner_user_id, doc.document_type);
     await assertDocumentVisible(req, id, doc.category_full_abbreviation);
 
     if (doc.source === 'UPLOADED') {
@@ -1450,7 +1470,184 @@ const detachDocument = asyncHandler(async (req, res) => {
     });
 });
 
+// ============================================================
+// DOCUMENTS NOT IN USE (v1.98.0)
+//
+// Requested 26 Dec 2026: "Sometimes people generate documents that are
+// redundant or a mistake version so I think there should be a way of
+// marking those documents and keeping them seperate from the used
+// documents".
+//
+// A document is marked MISTAKE, DUPLICATE or REPLACED (by which one),
+// with a reason, by the person who made it or the office (Secretary,
+// Assistant Secretary, Admin). When it has been approved or anyone has
+// signed it, a Director must agree first (another person than the one
+// who asked). It then leaves every list, search and signing queue, sits
+// in Documents › Not in use, prints with "NOT IN USE" across it, and can
+// be put back. Nothing is deleted, and its links to transactions stay.
+//
+// While not in use its status is SUPERSEDED (every list in the system
+// already leaves those out); unused_from_status keeps what it was.
+//   GET  /api/documents/unused?status=CONFIRMED|PENDING
+//   POST /api/documents/:id/unused          { kind, reason, replaced_by }
+//   POST /api/documents/:id/unused/decide   { approve, note }   (Director)
+//   POST /api/documents/:id/unused/restore  { reason }
+// ============================================================
+const UNUSED_KINDS = { MISTAKE: 'a mistake', DUPLICATE: 'a duplicate', REPLACED: 'replaced by another document' };
+const OFFICE_ROLES = ['Secretary', 'Assistant Secretary', 'Admin'];
+const holds = (req, roles) => (req.user.roles || []).some((r) => roles.includes(r));
+
+const lockForUnused = async (client, id) => {
+    const r = await client.query(`
+        SELECT d.*, rr.reference_code,
+               EXISTS (SELECT 1 FROM document_signatures s WHERE s.target_type = 'DOCUMENT' AND s.target_id = d.id AND s.status = 'SIGNED') AS has_signature
+        FROM   documents d JOIN references_registry rr ON rr.id = d.reference_id WHERE d.id = $1 FOR UPDATE OF d`, [id]);
+    if (!r.rows.length) throw createError.notFound('Document not found');
+    return r.rows[0];
+};
+const isBinding = (doc) => !!(doc.fully_signed || doc.approved_by || doc.has_signature);
+const assertMayMark = (req, doc) => {
+    if (doc.created_by !== req.user.id && !holds(req, OFFICE_ROLES)) {
+        throw createError.forbidden('Only the person who made the document, the Secretary, the Assistant Secretary or an Admin can do this.');
+    }
+};
+
+const setUnused = (client, doc, userId) => client.query(`
+    UPDATE documents SET unused_status = 'CONFIRMED', unused_from_status = status, status = 'SUPERSEDED', unused_decided_by = $2, unused_decided_at = NOW()
+    WHERE id = $1`, [doc.id, userId]);
+
+const markUnused = asyncHandler(async (req, res) => {
+    const id = parseInt(req.params.id, 10);
+    const kind = String(req.body.kind || '').toUpperCase();
+    const reason = String(req.body.reason || '').trim();
+    const replacedBy = req.body.replaced_by ? parseInt(req.body.replaced_by, 10) : null;
+    if (!UNUSED_KINDS[kind]) throw createError.badRequest('Choose mistake, duplicate or replaced.');
+    if (reason.length < 5) throw createError.badRequest('Give the reason (at least 5 characters).');
+    if (kind === 'REPLACED' && !replacedBy) throw createError.badRequest('Choose the document that replaces this one.');
+
+    const out = await withTransaction(async (client) => {
+        const doc = await lockForUnused(client, id);
+        assertPersonalDocumentAccess(req, doc.owner_user_id, doc.document_type);
+        assertMayMark(req, doc);
+        if (doc.unused_status) throw createError.badRequest(doc.unused_status === 'PENDING' ? 'This is already waiting for a Director.' : 'This document is already not in use.');
+        if (['DELETED', 'SUPERSEDED'].includes(doc.status)) throw createError.badRequest('This is an older version already kept apart from the documents in use.');
+        if (doc.document_type === 'ESIGN_CONSENT') throw createError.badRequest('A consent to electronic signatures is a legal record. It ends on its own date or when the member withdraws it.');
+        if (doc.document_type === 'LIFECYCLE_REPORT' && /^Final/.test(doc.title)) throw createError.badRequest('This is the final documentation of a project, capital goal or investment. On its page you can file a new one, and this one is then put aside.'); // v1.98.2
+        const change = await client.query(`SELECT 1 FROM share_capital_change_requests WHERE resolution_document_id = $1 AND status IN ('PENDING', 'APPROVED') LIMIT 1`, [id]);
+        if (change.rows.length) throw createError.badRequest('This resolution is the proof for a change of the share price or share value, so it has to stay in use.');
+        if (replacedBy) {
+            if (replacedBy === id) throw createError.badRequest('A document cannot replace itself.');
+            const other = await client.query('SELECT status, unused_status FROM documents WHERE id = $1', [replacedBy]);
+            if (!other.rows.length || other.rows[0].unused_status || ['DELETED', 'SUPERSEDED'].includes(other.rows[0].status)) throw createError.badRequest('Choose a replacement that is itself in use.');
+        }
+        const pending = isBinding(doc);
+        await client.query(`
+            UPDATE documents SET unused_kind = $2, unused_status = 'PENDING', unused_reason = $3, unused_replaced_by = $4, unused_by = $5, unused_at = NOW(),
+                   unused_decided_by = NULL, unused_decided_at = NULL WHERE id = $1`, [id, kind, reason, replacedBy, req.user.id]);
+        if (!pending) await setUnused(client, doc, null);
+        await logAction(req.user.id, ACTIONS.DOCUMENT_ARCHIVED, MODULES.DOCUMENTS, {
+            ipAddress: req.ip, recordType: 'documents', recordId: id, oldValues: { status: doc.status }, newValues: { unused_kind: kind, replaced_by: replacedBy, waiting_for_director: pending },
+            description: `Document ${doc.reference_code} ("${doc.title}") marked as ${UNUSED_KINDS[kind]}${pending ? ' — waiting for a Director, because it was signed or approved' : ''}: ${reason}`, client,
+        });
+        const directors = pending ? (await client.query(`
+            SELECT DISTINCT u.id FROM users u JOIN user_roles ur ON ur.user_id = u.id AND ur.revoked_at IS NULL
+            JOIN roles r ON r.id = ur.role_id AND r.name = 'Director' WHERE u.is_active = TRUE AND u.id <> $1`, [req.user.id])).rows : [];
+        return { doc, pending, directors };
+    });
+    for (const d of out.directors) {
+        notify({
+            userId: d.id, type: 'DOCUMENT_UNUSED_REQUESTED', title: 'A signed or approved document should no longer be used',
+            body: `"${out.doc.title}" (${out.doc.reference_code}) was marked as ${UNUSED_KINDS[kind]}: ${reason}. Agree or refuse.`,
+            link: '/documents?tab=unused', module: 'DOCUMENTS', recordType: 'documents', recordId: id,
+        });
+    }
+    sendSuccess(res, { status: out.pending ? 'PENDING' : 'CONFIRMED' }, out.pending
+        ? 'Marked. It was signed or approved, so a Director must agree first; until then it stays in use.'
+        : 'Marked as not in use. It is now under Documents › Not in use.');
+});
+
+const decideUnused = asyncHandler(async (req, res) => {
+    const id = parseInt(req.params.id, 10);
+    const approve = req.body.approve === true || req.body.approve === 'true';
+    const note = String(req.body.note || '').trim();
+    if (!holds(req, ['Director'])) throw createError.forbidden('A Director decides this.');
+    if (!approve && note.length < 5) throw createError.badRequest('Say why (at least 5 characters).');
+    const doc = await withTransaction(async (client) => {
+        const d = await lockForUnused(client, id);
+        if (d.unused_status !== 'PENDING') throw createError.badRequest('This document is not waiting for a decision.');
+        if (d.unused_by === req.user.id) throw createError.forbidden('You asked for this yourself, so another Director must decide it.');
+        await require('../services/personalAccessService').assertMayApprove(req.user.id, 'APPROVE_DOCUMENTS', { label: 'document' });
+        if (approve) await setUnused(client, d, req.user.id);
+        else await client.query(`UPDATE documents SET unused_kind = NULL, unused_status = NULL, unused_reason = NULL, unused_replaced_by = NULL, unused_by = NULL, unused_at = NULL WHERE id = $1`, [id]);
+        await logAction(req.user.id, ACTIONS.DOCUMENT_ARCHIVED, MODULES.DOCUMENTS, {
+            ipAddress: req.ip, recordType: 'documents', recordId: id, oldValues: { unused_kind: d.unused_kind, reason: d.unused_reason, asked_by: d.unused_by },
+            description: approve ? `Director agreed: document ${d.reference_code} is not in use (${UNUSED_KINDS[d.unused_kind]})` : `Director refused: document ${d.reference_code} stays in use — ${note}`, client,
+        });
+        return d;
+    });
+    notify({
+        userId: doc.unused_by, type: 'DOCUMENT_UNUSED_DECIDED', title: approve ? 'Document marked as not in use' : 'The document stays in use',
+        body: `"${doc.title}" (${doc.reference_code})${approve ? ' is now under Not in use.' : `: ${note}`}`, link: approve ? '/documents?tab=unused' : `/documents?doc=${id}`, module: 'DOCUMENTS', recordType: 'documents', recordId: id,
+    });
+    sendSuccess(res, null, approve ? 'Agreed. The document is now under Not in use.' : 'Refused. The document stays in use.');
+});
+
+const restoreUnused = asyncHandler(async (req, res) => {
+    const id = parseInt(req.params.id, 10);
+    const reason = String(req.body.reason || '').trim();
+    if (reason.length < 5) throw createError.badRequest('Give the reason (at least 5 characters).');
+    const back = await withTransaction(async (client) => {
+        const d = await lockForUnused(client, id);
+        if (!d.unused_status) throw createError.badRequest('This document is in use.');
+        if (d.document_type === 'LIFECYCLE_REPORT' && /^Final/.test(d.title)) throw createError.badRequest('A later final documentation takes its place, or the record was opened again, so it cannot be put back.'); // v1.98.2
+        if (d.unused_decided_by) { // a Director agreed to it, so a Director puts it back
+            if (!holds(req, ['Director'])) throw createError.forbidden('A Director agreed that this document is not in use, so a Director has to put it back.');
+        } else assertMayMark(req, d);
+        const status = d.unused_status === 'CONFIRMED' ? (d.unused_from_status || 'DRAFT') : d.status;
+        await client.query(`
+            UPDATE documents SET status = $2, unused_kind = NULL, unused_status = NULL, unused_from_status = NULL, unused_reason = NULL, unused_replaced_by = NULL,
+                   unused_by = NULL, unused_at = NULL, unused_decided_by = NULL, unused_decided_at = NULL WHERE id = $1`, [id, status]);
+        await logAction(req.user.id, ACTIONS.DOCUMENT_UNARCHIVED, MODULES.DOCUMENTS, {
+            ipAddress: req.ip, recordType: 'documents', recordId: id, oldValues: { unused_kind: d.unused_kind, reason: d.unused_reason }, newValues: { status },
+            description: `Document ${d.reference_code} ("${d.title}") is in use again: ${reason}`, client,
+        });
+        return status;
+    });
+    sendSuccess(res, { status: back }, 'The document is in use again.');
+});
+
+const listUnused = asyncHandler(async (req, res) => {
+    const pending = String(req.query.status || '').toUpperCase() === 'PENDING';
+    // personal receipts: only their owner, the Treasury and (they decide) Directors
+    const office = holds(req, ['Treasurer', 'Assistant Treasurer', 'Admin', 'Director']);
+    const conditions = [`d.unused_status = '${pending ? 'PENDING' : 'CONFIRMED'}'`];
+    const params = [];
+    // The same rules as every list, except that these documents are
+    // SUPERSEDED on purpose.
+    const visible = [];
+    appendVisibility(req, visible, params);
+    const rules = visible.filter((c) => !c.includes(`'SUPERSEDED'`) && !(office && c.includes('d.owner_user_id IS NULL')));
+    params.push(req.user.id);
+    conditions.push(`((${rules.join(' AND ') || 'TRUE'}) OR d.owner_user_id = $${params.length} OR d.created_by = $${params.length})`);
+    const r = await query(`
+        SELECT d.id, d.title, d.document_type, d.source, d.file_name, d.version, d.status, d.fully_signed, d.created_at, d.unused_kind, d.unused_status, d.unused_from_status,
+               d.unused_reason, d.unused_at, d.unused_by, d.unused_decided_at, d.unused_replaced_by, d.created_by, rr.reference_code, rr.public_id, cp.full_path AS category_trail,
+               u.first_name || ' ' || u.last_name AS created_by_name, b.first_name || ' ' || b.last_name AS unused_by_name, k.first_name || ' ' || k.last_name AS decided_by_name,
+               n.title AS replaced_by_title, nr.reference_code AS replaced_by_reference, d.unused_decided_by
+        FROM   documents d JOIN references_registry rr ON rr.id = d.reference_id JOIN category_paths cp ON cp.category_id = d.category_id
+        JOIN   users u ON u.id = d.created_by LEFT JOIN users b ON b.id = d.unused_by LEFT JOIN users k ON k.id = d.unused_decided_by
+        LEFT JOIN documents n ON n.id = d.unused_replaced_by LEFT JOIN references_registry nr ON nr.id = n.reference_id
+        WHERE  ${conditions.join(' AND ')} ORDER BY d.unused_at DESC LIMIT 300`, params);
+    const mark = holds(req, OFFICE_ROLES);
+    const director = holds(req, ['Director']);
+    sendSuccess(res, r.rows.map((d) => ({
+        ...d, can_decide: d.unused_status === 'PENDING' && director && d.unused_by !== req.user.id,
+        can_restore: d.document_type === 'LIFECYCLE_REPORT' && /^Final/.test(d.title) ? false : d.unused_decided_by ? director : (mark || d.created_by === req.user.id),
+    })));
+});
+
 module.exports = {
+    markUnused, decideUnused, restoreUnused, listUnused, // v1.98.0
     setRecordSection,    // v1.88.0
     RECORD_SECTIONS,     // v1.88.0
     attachDocument,      // v1.85.0

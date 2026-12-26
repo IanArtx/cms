@@ -21,6 +21,14 @@ import EmailChangeLinkPage from './pages/auth/EmailChangeLinkPage'; // v1.75.0
 
 // App Pages
 import DashboardPage    from './pages/dashboard/DashboardPage';
+// v1.96.0 — the redesigned phone-first places
+import HomePage         from './pages/home/HomePage';
+import StandingPage     from './pages/home/StandingPage';
+import TodoPage         from './pages/home/TodoPage';
+import AlertsPage       from './pages/home/AlertsPage';
+import MenuPage         from './pages/home/MenuPage';
+import PledgeChatPage   from './pages/capitalGoals/PledgeChatPage';
+import ReserveAnswerPage from './pages/capitalGoals/ReserveAnswerPage'; // v1.97.0
 import AccountsPage     from './pages/accounts/AccountsPage';
 import TransactionsPage from './pages/transactions/TransactionsPage';
 import TransfersPage    from './pages/transfers/TransfersPage';
@@ -32,6 +40,8 @@ import InvestmentDetailPage from './pages/investments/InvestmentDetailPage';
 import ProjectsPage from './pages/projects/ProjectsPage'; // v1.85.0
 import ProjectDetailPage from './pages/projects/ProjectDetailPage'; // v1.85.0
 import MmfDetailPage from './pages/mmf/MmfDetailPage';
+import StatisticsRoutes from './pages/statistics/StatisticsRoutes'; // v1.99.0
+import BudgetPage from './pages/budget/BudgetPage'; // v1.99.0
 import CapitalGoalsPage from './pages/capitalGoals/CapitalGoalsPage';
 import CapitalGoalDetailPage from './pages/capitalGoals/CapitalGoalDetailPage';
 import MyCapitalCallsPage from './pages/capitalGoals/MyCapitalCallsPage';
@@ -44,6 +54,7 @@ import MoneyApprovalsPage from './pages/moneyApprovals/MoneyApprovalsPage'; // v
 import EventsPage from './pages/events/EventsPage';
 import MeetingsPage from './pages/meetings/MeetingsPage'; // v1.79.0
 import LawsPage from './pages/laws/LawsPage'; // v1.94.0
+import ESignConsentsPage from './pages/esignConsents/ESignConsentsPage'; // v1.95.0
 import MeetingDetailPage from './pages/meetings/MeetingDetailPage';
 import ResolutionDetailPage from './pages/meetings/ResolutionDetailPage';
 import DocumentsPage from './pages/documents/DocumentsPage';
@@ -149,7 +160,13 @@ function App() {
                                 </ProtectedRoute>
                             }
                         >
-                            <Route index element={<DashboardPage />} />
+                            <Route index element={<HomePage />} />
+                            {/* v1.96.0 — the company dashboard (was the home page) */}
+                            <Route path="company" element={<DashboardPage />} />
+                            <Route path="standing" element={<StandingPage />} />
+                            <Route path="todo" element={<TodoPage />} />
+                            <Route path="alerts" element={<AlertsPage />} />
+                            <Route path="menu" element={<MenuPage />} />
                             <Route path="accounts" element={<AccountsPage />} />
                             <Route path="transactions" element={<TransactionsPage />} />
                             <Route path="transfers" element={<TransfersPage />} />
@@ -172,11 +189,16 @@ function App() {
                                 React Router v6 ranks by specificity regardless of
                                 declaration order, but kept in this order for clarity. */}
                             <Route path="capital-goals/my-calls" element={<MyCapitalCallsPage />} />
+                            {/* v1.96.0 — pledging as a short conversation */}
+                            <Route path="capital-goals/pledge" element={<PledgeChatPage />} />
+                            <Route path="capital-goals/pledge/:callId" element={<PledgeChatPage />} />
+                            <Route path="capital-goals/reserve/:requestId" element={<ReserveAnswerPage />} />
                             <Route path="capital-goals/monthly-calls/:id" element={<CapitalCallDetailPage />} />
                             <Route path="capital-goals/:id" element={<CapitalGoalDetailPage />} />
                             <Route path="events" element={<EventsPage />} />
                             <Route path="meetings" element={<MeetingsPage />} />
                             <Route path="laws" element={<LawsPage />} />
+                            <Route path="esign-consents" element={<ESignConsentsPage />} />
                             {/* v1.81.0 — old notifications linked here without a number */}
                             <Route path="meetings/resolutions" element={<Navigate to="/meetings?tab=resolutions" replace />} />
                             <Route path="meetings/resolutions/:rid" element={<ResolutionDetailPage />} />
@@ -187,6 +209,8 @@ function App() {
                             <Route path="drafts" element={<DraftsPage />} />
                             {/* v1.81.0 — one page per document category */}
                             <Route path="documents/category/:categoryId" element={<DocumentsPage />} />
+                            <Route path="statistics/*" element={<StatisticsRoutes />} />
+                            <Route path="budget" element={<BudgetPage />} />
                             <Route path="reports" element={<ReportsPage />} />
                             <Route path="reports/chart-of-accounts" element={<ChartOfAccountsPage />} />
                             <Route path="reports/general-ledger" element={<GeneralLedgerPage />} />

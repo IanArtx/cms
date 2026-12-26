@@ -48,6 +48,8 @@ export const DOC_GROUPS = [
     ['TAX', 'Taxes'], ['RETURNS', 'Returns & income'], ['LEGAL', 'Agreements, titles & certificates'],
     ['PLANNING', 'Proposals & reports'], ['OTHER', 'Other'],
 ];
+// v1.98.2 — filed documentation has its own card on the page
+const notLifecycle = (d) => d.document_type !== 'LIFECYCLE_REPORT';
 const typeLabel = (t) => (PAGE_DOC_TYPES.find(x => x[0] === t) || [t, String(t || '').replace(/_/g, ' ').toLowerCase()])[1];
 
 const RecordDocuments = ({ recordType, recordId, title = 'Documents', readOnly = false }) => {
@@ -77,20 +79,21 @@ const RecordDocuments = ({ recordType, recordId, title = 'Documents', readOnly =
             investmentsAPI.getDocuments(recordId)
                 .then(r => {
                     const d = r.data.data;
-                    setGroups(d.groups || []);
+                    d.groups = (d.groups || []).map(g => ({ ...g, documents: g.documents.filter(notLifecycle) }));
+                    setGroups(d.groups);
                     setCanGroup(!!d.can_choose_group);
                     setDocs((d.groups || []).flatMap(g => g.documents));
                 })
                 .catch(() => {
                     // an older server: the plain list
                     documentsAPI.getAll({ related_record_type: recordType, related_record_id: recordId, limit: 100 })
-                        .then(r => { setGroups(null); setDocs(r.data.data || []); })
+                        .then(r => { setGroups(null); setDocs((r.data.data || []).filter(notLifecycle)); })
                         .catch(err => { setDocs([]); setError(getErrorMessage(err)); });
                 });
             return;
         }
         documentsAPI.getAll({ related_record_type: recordType, related_record_id: recordId, limit: 100 })
-            .then(r => setDocs(r.data.data || []))
+            .then(r => setDocs((r.data.data || []).filter(notLifecycle)))
             .catch(err => { setDocs([]); setError(getErrorMessage(err)); });
     }, [recordType, recordId, grouped]);
     useEffect(() => { load(); }, [load]);

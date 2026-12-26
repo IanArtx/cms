@@ -180,12 +180,14 @@ const loadTransactions = async (client, ids) => {
 };
 const loadDocuments = async (client, ids) => {
     const r = await client.query(`
-        SELECT d.id, d.status, d.title, rr.reference_code FROM documents d
+        SELECT d.id, d.status, d.title, to_jsonb(d) ->> 'unused_status' AS unused_status, rr.reference_code FROM documents d
         JOIN references_registry rr ON rr.id = d.reference_id
         WHERE d.id = ANY($1::int[])`, [ids]);
     if (r.rows.length !== new Set(ids).size) throw createError.notFound('One of the documents was not found.');
     const deleted = r.rows.find(d => d.status === 'DELETED');
     if (deleted) throw createError.badRequest(`${deleted.reference_code} has been deleted and can't be connected.`);
+    const unused = r.rows.find(d => d.unused_status === 'CONFIRMED'); // v1.98.0
+    if (unused) throw createError.badRequest(`${unused.reference_code} is marked as not in use, so it can't be connected.`);
     return r.rows;
 };
 

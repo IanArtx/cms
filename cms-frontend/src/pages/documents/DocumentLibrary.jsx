@@ -19,7 +19,7 @@ import { useNavigate } from 'react-router-dom';
 import {
     FolderIcon, BanknotesIcon, BuildingOffice2Icon, ScaleIcon, DocumentCheckIcon, ReceiptPercentIcon,
     BuildingLibraryIcon, CalculatorIcon, ShieldCheckIcon, PencilSquareIcon, UserIcon, QueueListIcon,
-    ChevronRightIcon, ClipboardDocumentListIcon,
+    ChevronRightIcon, ClipboardDocumentListIcon, NoSymbolIcon,
 } from '@heroicons/react/24/outline';
 import { formatDate } from '../../utils/helpers';
 
@@ -110,6 +110,8 @@ export const LibraryHome = ({ summary, pendingCount, isTreasury, onOpenTab }) =>
                         lines={['Your own share purchase receipts']} onClick={() => onOpenTab('my-documents')} />
                     <Tile icon={QueueListIcon} title="All documents" count={summary.total}
                         lines={['One list, every category, with filters']} onClick={() => onOpenTab('documents')} />
+                    <Tile icon={NoSymbolIcon} tone="slate" title="Not in use" count="—" countLabel=""
+                        lines={['Mistakes, duplicates and replaced documents']} onClick={() => onOpenTab('unused')} />
                     {isTreasury && (
                         <Tile icon={ReceiptPercentIcon} tone="slate" title="Shareholding receipts" count="—" countLabel=""
                             lines={["Every member's share purchase receipts"]} onClick={() => onOpenTab('shareholding-receipts')} />

@@ -1,0 +1,30 @@
+%% v1.99.0 — statistics, budget and figures to look at
+flowchart TD
+    subgraph R [The records]
+        L[General ledger] --- S[Shares] --- G[Capital goals] --- I[Investments] --- T[Transfers]
+    end
+    R --> E["statisticsService<br/>every figure worked out once,<br/>from the same functions as its own page"]
+    E --> P1[Overview · Members · Goals<br/>everyone]
+    E --> P2[Member by member<br/>officers]
+    E --> P3[My figures<br/>only me]
+    E --> X["How it is worked out<br/>words, sum, months"]
+
+    TR[Treasurer prepares the budget] --> D{One Director,<br/>not the preparer}
+    D -- approves --> B[In force; first version kept]
+    D -- sends back --> TR
+    B --> BP["Budget page<br/>planned beside actual"]
+    L --> BP
+    BP --> IS[Ends on the profit of the Income Statement]
+
+    N["Every night 02:00"] --> C["12 checks: do the figures agree?"]
+    N --> U{Above a limit?}
+    E --> N
+    B --> U
+    C -- differ --> K
+    U -- critical --> K[Told at once]
+    U -- warning --> W[One summary each Monday]
+    U -- information --> M[Monthly report]
+    W --> H{"Large holding?"}
+    H -- "a Director or the Treasurer:<br/>it is right, with a reason" --> M
+    H -- "grows 10 points more" --> W
+    W -- other --> Q[Marked as checked with a note]

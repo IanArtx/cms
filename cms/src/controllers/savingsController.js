@@ -241,6 +241,9 @@ const approveSavingsDeposit = asyncHandler(async (req, res) => {
                    updated_at = NOW()
             WHERE  user_id = $2 AND currency_id = $3
         `, [savings.principal_amount, savings.user_id, savings.currency_id]);
+        // v1.100.1 — the message names the currency and a readable amount
+        const cur = (await client.query('SELECT code FROM currencies WHERE id = $1', [savings.currency_id])).rows[0];
+        const amountText = `${cur ? `${cur.code} ` : ''}${Number(savings.principal_amount).toLocaleString('en-GB', { maximumFractionDigits: 2 })}`;
 
         await logAction(req.user.id, ACTIONS.SAVINGS_DEPOSIT_APPROVED, MODULES.FINANCE, {
             ipAddress:   req.ip,
@@ -255,7 +258,7 @@ const approveSavingsDeposit = asyncHandler(async (req, res) => {
             userId:     savings.user_id,
             type:       'SAVINGS_DEPOSIT_APPROVED',
             title:      'Your savings deposit was approved',
-            body:       `Your deposit of ${savings.principal_amount} (${savings.reference_code}) has been approved and added to your savings.`,
+            body:       `Your deposit of ${amountText} (${savings.reference_code}) has been approved and added to your savings.`,
             link:       `/savings`,
             module:     'FINANCE',
             recordType: 'member_savings',
@@ -264,7 +267,7 @@ const approveSavingsDeposit = asyncHandler(async (req, res) => {
                 subject: `Savings deposit approved — ${savings.reference_code}`,
                 html: await wrapEmail(`
                     <p>Dear ${savings.first_name},</p>
-                    <p>Your savings deposit of <strong>${savings.principal_amount}</strong> (${savings.reference_code}) has been approved and added to your savings balance.</p>
+                    <p>Your savings deposit of <strong>${amountText}</strong> (${savings.reference_code}) has been approved and added to your savings balance.</p>
                     ${review_notes ? `<p style="color:#6b7280;">Notes: ${review_notes}</p>` : ''}
                 `, { preheader: 'Your savings deposit has been approved' }),
             },

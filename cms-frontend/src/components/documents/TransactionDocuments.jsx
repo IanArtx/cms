@@ -269,7 +269,7 @@ export const DocumentPicker = ({ value, onChange, label = 'Supporting documents'
                         onChange={e => setFile(e.target.files[0] || null)} />
                     <div className="flex justify-end gap-2">
                         <button type="button" onClick={() => setShowUpload(false)} className="btn-secondary text-xs">Cancel</button>
-                        <button type="button" onClick={doUpload} disabled={uploading} className="btn-primary text-xs">
+                        <button data-review-submit type="button" onClick={doUpload} disabled={uploading} className="btn-primary text-xs">
                             {uploading ? 'Uploading…' : 'Upload & add'}
                         </button>
                     </div>

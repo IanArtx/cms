@@ -1,0 +1,21 @@
+%% v1.100.0 — the rest of the statistics
+flowchart TD
+    L[General ledger] --> M["Money and FX<br/>where the cash went"]
+    L --> I["Investments<br/>income after tax, when it comes back"]
+    CF[Cash Flow Statement] -. "nightly check:<br/>same exchange effect" .- M
+    O[Requests, meetings, documents, signatures] --> G["Office and governance<br/>officers"]
+
+    T[Tax calendar] --> D[Legal deadlines]
+    A[Allotments and resolutions to file] --> D
+    E["Entered by the officers:<br/>annual return, licences"] --> D
+    D --> R["Reminders: 30 days, 7 days,<br/>on the day, once overdue"]
+    D --> X{Marked as done}
+    X -- repeats --> E
+
+    B[A page is opened] --> C["A code for the person,<br/>new key every month"]
+    C --> U["System use<br/>totals, hidden below 3"]
+    C -- month over --> Z[Key and codes deleted,<br/>totals stay]
+
+    S["Every request and email:<br/>counted, never read"] --> H[System health]
+    HB[The time noted once a minute] --> H
+    N[The Admin notes backups and tests] --> H

@@ -35,7 +35,7 @@ const { notify, notifyMany } = require('../services/notificationService');
 const { wrapEmail } = require('../services/emailTemplates');
 const { logAction, ACTIONS, MODULES } = require('../services/auditService');
 const { generateDuesForPeriod } = require('../services/sideFundService');
-const { processIteration1Deadline, processIteration2Deadline, isCapitalGoalTrackingEnabled } = require('../services/capitalGoalCallService');
+const { processIteration1Deadline, processIteration2Deadline, isCapitalGoalTrackingEnabled, expireReserveRequests } = require('../services/capitalGoalCallService');
 const serviceFeeService = require('../services/serviceFeeService');
 const maintenance = require('../services/maintenanceService'); // v1.74.0
 
@@ -624,7 +624,8 @@ const scheduleDocumentSignatureReminders = () => {
                 SELECT DISTINCT d.id, d.title
                 FROM   documents d
                 JOIN   document_signatures ds ON ds.target_type = 'DOCUMENT' AND ds.target_id = d.id
-                WHERE  ds.status = 'PENDING'
+                WHERE  ds.status = 'PENDING' AND d.status NOT IN ('SUPERSEDED', 'DELETED') -- v1.98.0
+                AND    d.document_type <> 'LIFECYCLE_REPORT' -- v1.98.3: reminded together, once a week (LifecycleReports)
             `);
 
             let remindersSent = 0;
@@ -785,6 +786,7 @@ const scheduleCapitalGoalCallDeadlines = () => {
             const dueIteration1 = await query(`
                 SELECT id FROM capital_goal_monthly_calls
                 WHERE  status = 'ITERATION_1' AND iteration1_deadline < $1
+                AND    capital_goal_id IN (SELECT id FROM capital_goals WHERE status IN ('ACTIVE', 'COMPLETED')) -- v1.98.0: a cancelled goal has stopped
             `, [today]);
             for (const row of dueIteration1.rows) {
                 try {
@@ -801,9 +803,21 @@ const scheduleCapitalGoalCallDeadlines = () => {
                 }
             }
 
+            // v1.97.0 — round-2 questions past their last day end as
+            // "no answer" (the reserve is dropped); when everyone has
+            // answered and a month is still short, the confirmers are
+            // asked once whether they can add more.
+            try {
+                const expired = await withTransaction(async (client) => expireReserveRequests(client));
+                if (expired) logger.info(`Round-2 questions ended without an answer: ${expired}`);
+            } catch (err) {
+                logger.error('Round-2 question expiry failed', { error: err.message });
+            }
+
             const dueIteration2 = await query(`
                 SELECT id FROM capital_goal_monthly_calls
                 WHERE  status = 'ITERATION_2' AND iteration2_deadline < $1
+                AND    capital_goal_id IN (SELECT id FROM capital_goals WHERE status IN ('ACTIVE', 'COMPLETED')) -- v1.98.0
             `, [today]);
             for (const row of dueIteration2.rows) {
                 try {
@@ -1068,12 +1082,54 @@ const scheduleCalendarUpkeep = () => {
             const made = await calendar.ensureMeetingEvents();
             await calendar.ensureAnniversaryEvent();
             const told = await calendar.notifyAnniversary();
+            // v1.95.0 — consents to electronic signatures: reminders, expiry, first request
+            const es = await require('../services/esignConsentService').runReminders().catch(e => ({ error: e.message }));
+            logger.info(`E-signature consents — ${JSON.stringify(es)}`);
             logger.info(`Calendar upkeep — ${made} meeting entr${made === 1 ? 'y' : 'ies'} made, anniversary: ${told ? `${told} members told` : 'not today'}`);
         } catch (err) {
             logger.error('Calendar upkeep failed', { error: err.message });
         }
     }, { timezone: 'Africa/Kampala' });
     logger.info('Calendar upkeep scheduled: 10 8 * * *');
+};
+
+// ============================================================
+// LIFECYCLE DOCUMENTATION (v1.98.2) — every night at 02:20: the final
+// documentation of every project, capital goal, investment and fund that
+// has ended and has none yet (also what ended before v1.98.2).
+// ============================================================
+const scheduleLifecycleReports = () => {
+    scheduleJob('LifecycleReports', '20 2 * * *', async () => {
+        const out = await require('../services/lifecycleReportService').sync();
+        logger.info(`Lifecycle documentation — ${JSON.stringify(out)}`);
+    }, { timezone: 'Africa/Kampala' });
+    // v1.98.3 — Mondays 08:35: final documentations still without a Director's signature, in one message
+    scheduleJob('LifecycleSignatures', '35 8 * * 1', async () => {
+        const n = await require('../services/lifecycleReportService').remindDirectors();
+        logger.info(`Lifecycle documentation — ${n} waiting for a Director's signature`);
+    }, { timezone: 'Africa/Kampala' });
+    logger.info('Lifecycle documentation scheduled: 20 2 * * *');
+};
+
+// ============================================================
+// STATISTICS (v1.99.0) — every night at 02:00 the figures are checked
+// against each other and unusual ones raised; Mondays at 08:40 the
+// officers get one summary of what nobody has checked yet.
+// ============================================================
+const scheduleStatistics = () => {
+    scheduleJob('StatisticsNightly', '0 2 * * *', async () => {
+        try { logger.info(`Statistics checked: ${JSON.stringify(await require('../services/statisticsFlagsService').run())}`); } catch (err) { logger.error('Statistics check failed', { error: err.message }); }
+        // v1.100.0 — sizes, last month's use turned into totals, legal deadlines coming up
+        try { await require('../services/systemHealthService').nightly(); } catch (err) { logger.error('System health: nightly part failed', { error: err.message }); }
+        try { await require('../services/usageService').closeMonths(); } catch (err) { logger.error('System use: closing the month failed', { error: err.message }); }
+    }, { timezone: 'Africa/Kampala' });
+    scheduleJob('LegalDeadlines', '50 7 * * *', async () => {
+        try { logger.info(`Legal deadlines: ${await require('../services/legalDeadlinesService').remind()} reminder(s) sent`); } catch (err) { logger.error('Legal deadlines failed', { error: err.message }); }
+    }, { timezone: 'Africa/Kampala' });
+    scheduleJob('StatisticsWeekly', '40 8 * * 1', async () => {
+        try { logger.info(`Statistics summary sent for ${await require('../services/statisticsFlagsService').weeklySummary()} figure(s)`); } catch (err) { logger.error('Statistics summary failed', { error: err.message }); }
+    }, { timezone: 'Africa/Kampala' });
+    logger.info('Statistics scheduled: 0 2 * * * and 40 8 * * 1');
 };
 
 // ============================================================
@@ -1102,6 +1158,8 @@ const startAllJobs = () => {
     scheduleAccessCleanup();
     scheduleEmailDigest(); // v1.88.0
     scheduleCalendarUpkeep(); // v1.94.0
+    scheduleLifecycleReports(); // v1.98.2
+    scheduleStatistics(); // v1.99.0
     logger.info('All scheduled jobs started successfully');
 };
 

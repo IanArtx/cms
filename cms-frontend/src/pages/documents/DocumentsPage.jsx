@@ -7,6 +7,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useSearchParams, useParams, Link } from 'react-router-dom';
 import { documentsAPI, categoriesAPI, staffAccessAPI, usersAPI, certificatesAPI, meetingsAPI } from '../../api/endpoints';
+import { taskStarted } from '../../utils/usage'; // v1.100.0
 import useLaws from '../../hooks/useLaws'; // v1.94.0 — the Act adopted now
 import { formatDate, formatFileSize, getErrorMessage, truncate, getUploadUrl } from '../../utils/helpers';
 import {
@@ -24,6 +25,8 @@ import DataTable from '../../components/common/DataTable';
 import ErrorMessage from '../../components/common/ErrorMessage';
 import StatusBadge from '../../components/common/StatusBadge';
 import { useAuth } from '../../contexts/AuthContext';
+import { lifecycleReportTemplate } from '../../utils/lifecycleReport'; // v1.98.2
+import { MarkUnusedModal, UnusedDocuments, stampUnused } from './UnusedDocuments'; // v1.98.0
 import { useConfirm } from '../../contexts/ConfirmContext';
 import {
     PlusIcon,
@@ -39,7 +42,9 @@ import {
     TrashIcon,
     ArrowUturnLeftIcon,
     ScaleIcon,
+    NoSymbolIcon,
 } from '@heroicons/react/24/outline';
+import { openFiledReport } from '../../components/documents/LifecycleReportCard';
 import { useTabParam } from '../../hooks/useTabParam'; // v1.71.0 — tab kept in the address
 import { useNewParam } from '../../hooks/useNewParam'; // v1.71.0 — "+ New" menu
 // v1.78.0 — transactions connected to a document
@@ -78,6 +83,7 @@ const GENERATED_RENDERERS = {
     // v1.87.0 — filed when the requester acknowledges the money: every
     // party, position, signature and date (snapshot in template_data)
     REQUISITION_FORM: requisitionTemplate,
+    LIFECYCLE_REPORT: lifecycleReportTemplate, // v1.98.2 — documentation of a project / goal / investment
 };
 
 // Uploaded file types the browser can render inline in a new tab.
@@ -179,7 +185,8 @@ const openDocument = async (doc, { forceDownload }) => {
         }
         // v1.92.0 — the document's own number and Document ID go into the
         // letterhead, down the margin and into the QR code.
-        const html = withDocIdentity({ reference: doc.reference_code, publicId: doc.public_id }, () => renderer(templateData));
+        let html = withDocIdentity({ reference: doc.reference_code, publicId: doc.public_id }, () => renderer(templateData));
+        if (doc.unused_status === 'CONFIRMED') html = stampUnused(html); // v1.98.0
         if (forceDownload) {
             printDocument(html, payload.title || doc.title);
         } else {
@@ -978,6 +985,9 @@ const SignaturesModal = ({ isOpen, target, onClose, onSigned }) => {
     }, [target, isRound]);
 
     useEffect(() => { if (isOpen) load(); }, [isOpen, load]);
+    // v1.100.0 — opened with something of mine to sign
+    const mineWaits = signatures.some(s => s.status === 'PENDING' && (s.required_user_id ? s.required_user_id === user?.id : hasRole(s.role_name)));
+    useEffect(() => { if (isOpen && mineWaits) taskStarted('sign'); }, [isOpen, mineWaits]);
 
     if (!isOpen || !target) return null;
 
@@ -1266,7 +1276,8 @@ const DocumentDetailModal = ({ documentId, onClose, onChanged }) => {
                                 {doc.related_record_type === 'projects' && doc.related_record_id && <Row label="On project"><Link className="text-primary-700 hover:underline" to={`/projects/${doc.related_record_id}`}>Open the project</Link></Row>}
                                 {doc.related_record_type === 'investments' && doc.related_record_id && <Row label="On investment"><Link className="text-primary-700 hover:underline" to={`/investments/${doc.related_record_id}`}>Open the investment</Link></Row>}
                                 <Row label="Version">v{doc.version}</Row>
-                                <Row label="Status"><StatusBadge status={doc.status} /></Row>
+                                <Row label="Status"><StatusBadge status={doc.unused_status === 'CONFIRMED' ? 'NOT_IN_USE' : doc.status} /></Row>
+                                {doc.unused_status && <Row label={doc.unused_status === 'PENDING' ? 'Asked to be marked not in use' : 'Not in use because'}>{doc.unused_reason}</Row>}
                                 <Row label="Created">{doc.created_by_name}, {formatDate(doc.created_at)}</Row>
                                 {doc.approved_by_name && <Row label="Approved">{doc.approved_by_name}{doc.approved_at ? `, ${formatDate(doc.approved_at)}` : ''}</Row>}
                                 {doc.public_id && <Row label="Public ID"><span className="font-mono text-xs">{doc.public_id}</span></Row>}
@@ -1330,6 +1341,12 @@ const DocumentsPage = () => {
     const [pendingSignatures, setPendingSignatures] = useState([]);
     const [pendingLoading, setPendingLoading] = useState(true);
     const canGrantAccess = hasRole('Admin');
+    // v1.98.0 — documents not in use: the person who made it, or the office
+    const { user } = useAuth();
+    const [markingUnused, setMarkingUnused] = useState(null);
+    const [notice, setNotice] = useState(null);
+    const isOffice = hasRole('Secretary') || hasRole('Assistant Secretary') || hasRole('Admin');
+    const canMarkUnused = (row) => ['DRAFT', 'FINAL'].includes(row.status) && !row.unused_status && row.document_type !== 'ESIGN_CONSENT' && !(row.document_type === 'LIFECYCLE_REPORT' && /^Final/.test(row.title)) && (isOffice || row.created_by === user?.id);
     // v1.44.0 — widened from the original 3 to every type a `documents`
     // row can actually take (SHARE_CERTIFICATE never appears here, since
     // certificates live in their own table/round, not this one) — the
@@ -1597,6 +1614,7 @@ const DocumentsPage = () => {
             render: row => (
                 <div>
                     <StatusBadge status={row.status} />
+                    {row.unused_status === 'PENDING' && <p className="mt-1 text-[11px] text-violet-700">Not in use? Waiting for a Director</p>}
                     {citesOlderAct(row) && (
                         <p className="mt-1 text-[11px] text-amber-700" title={`The Act adopted now is the ${currentCompaniesAct}`}>
                             Cites the {row.cited_act}
@@ -1675,6 +1693,16 @@ const DocumentsPage = () => {
                             title="Archive"
                         >
                             <ArchiveBoxIcon className="h-4 w-4" />
+                        </button>
+                    )}
+                    {canMarkUnused(row) && (
+                        <button
+                            onClick={() => setMarkingUnused(row)}
+                            className="p-1.5 rounded-lg bg-gray-50 text-gray-600 hover:bg-gray-100 transition-colors"
+                            title="Mark as not in use (mistake, duplicate, replaced)"
+                            aria-label="Mark as not in use"
+                        >
+                            <NoSymbolIcon className="h-4 w-4" />
                         </button>
                     )}
                     {isInArchive(row) && hasPermission('DOCUMENT_ARCHIVE') && (
@@ -1783,6 +1811,7 @@ const DocumentsPage = () => {
                 <UploadModal isOpen={showUpload} onClose={() => setShowUpload(false)} onSuccess={refreshAll}
                     categories={categories} isArchive={false} defaultCategoryId={categoryId} />
                 <GrantAccessModal isOpen={!!grantingDoc} document={grantingDoc} onClose={() => setGrantingDoc(null)} />
+                <MarkUnusedModal doc={markingUnused} onClose={() => setMarkingUnused(null)} onDone={(m) => { setNotice(m); refreshAll(); }} />
                 <SignaturesModal isOpen={!!signaturesTarget} target={signaturesTarget} onClose={() => setSignaturesTarget(null)}
                     onSigned={() => { refreshAll(); loadPendingSignatures(); }} />
                 <DocumentDetailModal documentId={detailId} onClose={() => openDetail(null)}
@@ -1848,6 +1877,14 @@ const DocumentsPage = () => {
                     <ShieldCheckIcon className="h-4 w-4" />
                     Company Archive
                 </button>
+                {/* v1.98.0 — mistakes, duplicates and replaced documents */}
+                <button
+                    onClick={() => setActiveTab('unused')}
+                    className={`tab ${activeTab === 'unused' ? 'tab-active' : ''}`}
+                >
+                    <NoSymbolIcon className="h-4 w-4" />
+                    Not in use
+                </button>
                 {/* v1.44.0 — everything currently awaiting my own
                     signature, spanning both documents and share
                     certificate rounds (Section 4.29). */}
@@ -1888,6 +1925,11 @@ const DocumentsPage = () => {
                     </button>
                 )}
             </div>
+
+            {notice && <p className="mb-4 text-sm bg-green-50 text-green-800 rounded-lg px-3 py-2" role="status">{notice}</p>}
+
+            {/* Not in use (v1.98.0) */}
+            {activeTab === 'unused' && <UnusedDocuments onOpen={handleView} onChanged={refreshAll} />}
 
             {/* Library — category tiles (v1.81.0) */}
             {activeTab === 'library' && (
@@ -1981,11 +2023,19 @@ const DocumentsPage = () => {
                                             {item.subtitle} — your signature needed as {item.role_names.join(' / ')}
                                         </p>
                                     </div>
-                                    <button
-                                        onClick={() => setSignaturesTarget({ id: item.target_id, title: item.title, targetType: item.target_type })}
-                                        className="btn-primary text-sm flex-shrink-0">
-                                        Review &amp; Sign
-                                    </button>
+                                    <div className="flex gap-2 flex-shrink-0">
+                                        {item.lifecycle && ( // v1.98.3 — read the final documentation first
+                                            <button className="btn-secondary text-sm"
+                                                onClick={() => openFiledReport(item.lifecycle.kind, item.lifecycle.id, item.lifecycle.report_id).catch((e) => setError(getErrorMessage(e)))}>
+                                                Read it
+                                            </button>
+                                        )}
+                                        <button
+                                            onClick={() => setSignaturesTarget({ id: item.target_id, title: item.title, targetType: item.target_type })}
+                                            className="btn-primary text-sm">
+                                            {item.lifecycle ? 'Sign' : 'Review & Sign'}
+                                        </button>
+                                    </div>
                                 </div>
                             ))}
                         </div>
@@ -2000,6 +2050,8 @@ const DocumentsPage = () => {
                 categories={categories}
                 isArchive={false}
             />
+
+            <MarkUnusedModal doc={markingUnused} onClose={() => setMarkingUnused(null)} onDone={(m) => { setNotice(m); refreshAll(); }} />
 
             <GrantAccessModal
                 isOpen={!!grantingDoc}

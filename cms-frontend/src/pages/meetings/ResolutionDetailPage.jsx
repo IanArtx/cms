@@ -239,7 +239,7 @@ const ResolutionDetailPage = () => {
                 </div>
                 <div className="flex justify-end gap-3 mt-5">
                     <button type="button" className="btn-secondary" onClick={() => setFiling(false)}>Cancel</button>
-                    <button type="button" className="btn-primary" disabled={busy}
+                    <button data-review-submit type="button" className="btn-primary" disabled={busy}
                         onClick={async () => { if (await act(() => meetingsAPI.markFiled(r.id, filingForm))) setFiling(false); }}>Save</button>
                 </div>
             </Modal>

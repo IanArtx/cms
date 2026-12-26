@@ -193,6 +193,20 @@ router.get('/share-receipts',
 // POST   /api/documents/:id/transactions   { transaction_ids[], confirm_additional? }
 // DELETE /api/documents/:id/transactions/:transactionId
 // ============================================================
+// ============================================================
+// DOCUMENTS NOT IN USE (v1.98.0) — who may do what is checked in the
+// controller (the creator or the office marks; a Director agrees when the
+// document was signed or approved)
+// ============================================================
+router.get('/unused', documentsController.listUnused);
+router.post('/:id/unused', validators.idParam('id'), [
+    body('kind').isIn(['MISTAKE', 'DUPLICATE', 'REPLACED']).withMessage('Choose mistake, duplicate or replaced'),
+    body('reason').trim().isLength({ min: 5, max: 1000 }).withMessage('Give the reason (at least 5 characters)'),
+    body('replaced_by').optional({ nullable: true, checkFalsy: true }).isInt({ min: 1 }).withMessage('Choose a document'),
+], validateRequest, documentsController.markUnused);
+router.post('/:id/unused/decide', validators.idParam('id'), [body('approve').isBoolean(), body('note').optional({ nullable: true }).isString().isLength({ max: 1000 })], validateRequest, documentsController.decideUnused);
+router.post('/:id/unused/restore', validators.idParam('id'), [body('reason').trim().isLength({ min: 5, max: 1000 }).withMessage('Give the reason (at least 5 characters)')], validateRequest, documentsController.restoreUnused);
+
 router.get('/:id/transactions',
     requirePermissions(['DOCUMENT_VIEW']),
     validators.idParam('id'),

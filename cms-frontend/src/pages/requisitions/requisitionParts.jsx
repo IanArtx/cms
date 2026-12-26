@@ -267,7 +267,7 @@ export const ReversalModal = ({ requisition, onClose, onDone }) => {
                     <textarea className="input" rows={3} value={reason} onChange={e => setReason(e.target.value)} placeholder="e.g. The supplier cancelled the order and refunded the money" />
                     <div className="flex justify-end gap-3 mt-5">
                         <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-                        <button type="button" className="btn-danger" disabled={busy || !reason.trim()} onClick={submit}>{busy ? 'Sending…' : 'Ask for the reversal'}</button>
+                        <button data-review-submit type="button" className="btn-danger" disabled={busy || !reason.trim()} onClick={submit}>{busy ? 'Sending…' : 'Ask for the reversal'}</button>
                     </div>
                 </div>
             </div>

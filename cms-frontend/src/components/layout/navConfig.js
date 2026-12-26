@@ -19,6 +19,7 @@
 
 import {
     HomeIcon,
+    CheckCircleIcon, // v1.96.0
     BanknotesIcon,
     ArrowsRightLeftIcon,
     GiftIcon,
@@ -79,14 +80,32 @@ export const NAV_GROUPS = [
 //   keywords — extra words the search box matches on
 // ------------------------------------------------------------
 export const NAV_ITEMS = [
-    { id: 'dashboard', label: 'Dashboard', href: '/', group: 'home', icon: HomeIcon,
-      show: () => true, keywords: 'home overview start' },
+    { id: 'dashboard', label: 'Home', href: '/', group: 'home', icon: HomeIcon,
+      show: () => true, keywords: 'home overview start dashboard my stake' },
+    // v1.96.0 — the redesigned places (phones reach them from the bottom bar)
+    { id: 'todo', label: 'To do', href: '/todo', group: 'home', icon: CheckCircleIcon,
+      show: () => true, keywords: 'waiting approvals sign confirm pay tasks' },
+    { id: 'standing', label: 'My standing', href: '/standing', group: 'home', icon: ScaleIcon,
+      show: () => true, keywords: 'my position owe arrears credit statement transactions' },
+    { id: 'company', label: 'Company dashboard', href: '/company', group: 'home', icon: BuildingLibraryIcon,
+      show: (c) => c.hasRole(['Director', 'Admin', 'Treasurer', 'Assistant Treasurer', 'Secretary', 'Assistant Secretary']) || c.hasFinancialAccess?.('FINANCE_VIEW_ALL'),
+      keywords: 'company dashboard balances approvals overview' },
+    // reached from the phone's bottom bar only (named here for the page title)
+    { id: 'alerts', label: 'Alerts', href: '/alerts', group: 'home', icon: InformationCircleIcon, show: () => false, keywords: 'notifications' },
+    { id: 'menu', label: 'Menu', href: '/menu', group: 'home', icon: InformationCircleIcon, show: () => false, keywords: 'menu' },
+
+    // v1.99.0 — company figures and one's own for everyone; member by member for officers
+    { id: 'statistics', label: 'Statistics', href: '/statistics', group: 'home', icon: ChartBarIcon,
+      show: (c) => !c.isAdminOfficer, keywords: 'figures charts share value growth members pledging arrears unusual warning checks limit holding cash currency legal deadlines filing annual return system use health backup meetings' },
 
     // ---- Money ------------------------------------------------
     { id: 'accounts', label: 'Accounts', href: '/accounts', group: 'money', icon: BuildingLibraryIcon,
       show: (c) => c.hasPermission('FINANCE_VIEW_ALL') && !c.isAdminOfficer, keywords: 'balances bank primary operational currency' },
     { id: 'transactions', label: 'Transactions', href: '/transactions', group: 'money', icon: BanknotesIcon,
       show: (c) => c.hasPermission('FINANCE_VIEW_ALL') && !c.isAdminOfficer, keywords: 'income expense inflow payment contribution' },
+    // v1.99.0 — the yearly budget beside the actual figures
+    { id: 'budget', label: 'Budget', href: '/budget', group: 'money', icon: ChartPieIcon,
+      show: (c) => !c.isAdminOfficer, keywords: 'plan estimate yearly income costs compare actual' },
     { id: 'transfers', label: 'Transfers', href: '/transfers', group: 'money', icon: ArrowsRightLeftIcon,
       show: (c) => c.hasPermission('FINANCE_VIEW_ALL') && !c.isAdminOfficer, keywords: 'exchange rate eur ugx move money' },
     { id: 'requisitions', label: 'Requisitions', href: '/requisitions', group: 'money', icon: ClipboardDocumentListIcon,
@@ -151,6 +170,10 @@ export const NAV_ITEMS = [
     { id: 'laws', label: 'Laws', href: '/laws', group: 'office', icon: ScaleIcon,
       show: (c) => !c.isAdminOfficer && c.hasRole(['Admin', 'Director', 'Secretary', 'Assistant Secretary']),
       keywords: 'act companies act cap 106 income tax act section legal reference citation revised edition amendment law' },
+    // v1.95.0 — every member's consent to electronic signatures
+    { id: 'esign-consents', label: 'E-signature consents', href: '/esign-consents', group: 'office', icon: ShieldCheckIcon,
+      show: (c) => !c.isAdminOfficer && c.hasRole(['Admin', 'Director', 'Secretary', 'Assistant Secretary']),
+      keywords: 'electronic signature consent register renew yearly data protection esign' },
     { id: 'documents', label: 'Documents', href: '/documents', group: 'office', icon: DocumentTextIcon,
       show: (c) => c.hasPermission('DOCUMENT_VIEW'), keywords: 'files minutes letters certificates templates' },
     { id: 'service-fees', label: 'Service fees', href: '/service-fees', group: 'office', icon: BriefcaseIcon,
@@ -218,10 +241,24 @@ export const SUB_PAGE_LABELS = [
     { pattern: /^\/reports\/chart-of-accounts/, label: 'Chart of accounts' },
     { pattern: /^\/reports\/general-ledger/,    label: 'General ledger' },
     { pattern: /^\/reports\/record-checks/,     label: 'Records check' }, // v1.72.0
+    { pattern: /^\/statistics\/members/,        label: 'Members and pledging' }, // v1.99.0
+    { pattern: /^\/statistics\/member-by-member/, label: 'Member by member' },
+    { pattern: /^\/statistics\/goals/,          label: 'Capital goals' },
+    { pattern: /^\/statistics\/money/,          label: 'Money and FX' }, // v1.100.0
+    { pattern: /^\/statistics\/investments/,    label: 'Investments' },
+    { pattern: /^\/statistics\/office/,         label: 'Office and governance' },
+    { pattern: /^\/statistics\/deadlines/,      label: 'Legal deadlines' },
+    { pattern: /^\/statistics\/use/,            label: 'System use' },
+    { pattern: /^\/statistics\/health/,         label: 'System health' },
+    { pattern: /^\/statistics\/mine/,           label: 'My figures' },
+    { pattern: /^\/statistics\/look-at/,        label: 'Figures to look at' },
+    { pattern: /^\/statistics\/figure/,         label: 'How it is worked out' },
     { pattern: /^\/documents\/generate/,        label: 'Generate document' },
     { pattern: /^\/meetings\/resolutions\/\d+/, label: 'Resolution' }, // v1.79.0
     { pattern: /^\/meetings\/\d+/,             label: 'Meeting' },
     { pattern: /^\/capital-goals\/my-calls/,    label: 'My capital calls' },
+    { pattern: /^\/capital-goals\/pledge/,      label: 'Pledge' }, // v1.96.0
+    { pattern: /^\/capital-goals\/reserve/,     label: 'Round 2' }, // v1.97.0
     { pattern: /^\/capital-goals\/monthly-calls\//, label: 'Monthly call' },
     { pattern: /^\/capital-goals\/\d+/,         label: 'Goal' },
     { pattern: /^\/investments\/\d+/,           label: 'Investment' },
@@ -270,6 +307,6 @@ export const buildBreadcrumb = (pathname, detailTitle) => {
         const sub = SUB_PAGE_LABELS.find(s => s.pattern.test(pathname));
         crumbs.push({ label: detailTitle || (sub ? sub.label : 'Details') });
     }
-    if (item.id === 'dashboard') return [{ label: 'Home', href: null }, { label: 'Dashboard' }];
+    if (item.id === 'dashboard') return [{ label: 'Home', href: null }];
     return crumbs;
 };

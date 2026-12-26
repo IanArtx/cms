@@ -42,6 +42,16 @@ const renderHtml = (r) => {
         return `<tr class="${x.kind === 'T' ? (x.strong ? 'grand' : 'tot') : (x.amount ? '' : 'zero')}"><td class="lab">${esc(x.label)}</td><td class="num">${fmt(x.amount)}</td><td class="made">${esc(x.made)}</td></tr>`;
     }).join('')}</tbody></table>`;
     const simpleTable = (head, rows, numCols = []) => `<table class="grid"><thead><tr>${head.map((x, i) => `<th class="${numCols.includes(i) ? 'num' : ''}">${esc(x)}</th>`).join('')}</tr></thead><tbody>${rows.length ? rows.map(rw => `<tr>${rw.map((c, i) => `<td class="${numCols.includes(i) ? 'num' : ''}">${c}</td>`).join('')}</tr>`).join('') : `<tr><td colspan="${head.length}" class="muted">None.</td></tr>`}</tbody></table>`;
+    // v1.97.0 — Section D Part 1 from the related companies recorded
+    const holdingHtml = (hs) => {
+        const x = hs || { label: 'Neither', holdingCompanies: [], subsidiaries: [] };
+        const rows = (list) => list.map(c => [c.tin ? esc(c.tin) : '—', esc(c.name), esc(c.country), esc(c.address || ''), pct(c.percentage)]);
+        let out = `<h4>Part 1 : Holding Status</h4>${simpleTable(['Holding status', ''], [['Is the taxpayer a holding company, a subsidiary, both or neither?', `<strong>${esc(x.label)}</strong>`]])}`;
+        if (x.holdingCompanies.length) out += `<p class="small">Holding company (holds this company):</p>${simpleTable(['TIN', 'Name', 'Country', 'Address', '% held'], rows(x.holdingCompanies), [4])}`;
+        if (x.subsidiaries.length) out += `<p class="small">Subsidiaries (held by this company):</p>${simpleTable(['TIN', 'Name', 'Country', 'Address', '% held'], rows(x.subsidiaries), [4])}`;
+        if (!x.holdingCompanies.length && !x.subsidiaries.length) out += '<p class="small">No holding company or subsidiary is recorded (Tax › Registration › Holding status) — answer "Neither".</p>';
+        return out;
+    };
     const tin = (t) => (t ? esc(t) : '<span class="miss">missing — reminded</span>');
 
     const fRows = sectionRows(form.SECTION_F, r.F, r.fMadeOf, { 'F.7': r.otherExpenses });
@@ -66,7 +76,7 @@ const renderHtml = (r) => {
             .concat([['7) Total Tax under the Income Tax Act', '', '', '', '', `<strong>${fmt(r.totalTax)}</strong>`], ['8)Previous Liability', '', '', '', '', '–']]),
         [1, 2, 3, 4, 5])}`;
     body += `<h2>Sec D-E</h2><h3>Section D - Holding Status, only in case of InCorporated Taxpayer</h3>
-<p class="small">Part 1: Holding Status — no holding company or subsidiary is recorded in the system; fill this only if there is one.</p>
+${holdingHtml(r.sectionD.holding)}
 <h4>Part 2 : Particulars of Office Holders</h4>${simpleTable(['TIN', 'Name', 'Designation', 'Address'],
         r.sectionD.officers.map(o => [tin(o.tin), esc(o.name), esc(o.designation), esc(o.address || '')]))}
 <h4>Part 3 : Particulars of Major Share holders or Owners (10% or more)</h4>${simpleTable(['TIN', 'Name', 'Address', 'Registered (URSB) shares', 'Registered %', 'Actual shares', 'Actual %'],
@@ -219,7 +229,18 @@ const buildWorkbook = async (r) => {
     // Sec D-E
     const de = sheet('Sec D-E', [62, 18, 50, 18, 12, 16, 12]);
     title(de, 'Section D -Holding Status, only in case of InCorporated Taxpayer');
-    de.addRow(['Part 1 : Holding Status — no holding company or subsidiary recorded; fill only if there is one.']);
+    // v1.97.0 — Part 1 from the related companies recorded (Tax › Registration › Holding status)
+    const hs = r.sectionD.holding || { label: 'Neither', holdingCompanies: [], subsidiaries: [] };
+    de.addRow(['Part 1 : Holding Status']).font = { bold: true };
+    de.addRow(['Holding status', hs.label]);
+    if (hs.holdingCompanies.length) {
+        de.addRow(['Holding company (holds this company)']).font = { italic: true };
+        table(de, ['TIN', 'Name', 'Country', 'Address', '% held'], hs.holdingCompanies.map(c => [c.tin || '', c.name, c.country, c.address || '', c.percentage]));
+    }
+    if (hs.subsidiaries.length) {
+        de.addRow(['Subsidiaries (held by this company)']).font = { italic: true };
+        table(de, ['TIN', 'Name', 'Country', 'Address', '% held'], hs.subsidiaries.map(c => [c.tin || '', c.name, c.country, c.address || '', c.percentage]));
+    }
     de.addRow([]);
     de.addRow(['Part 2 : Particulars of Office Holders']).font = { bold: true };
     table(de, ['TIN', 'Name', 'Designation', 'Address'], r.sectionD.officers.map(o => [o.tin || 'MISSING — reminded', o.name, o.designation, o.address || '']));

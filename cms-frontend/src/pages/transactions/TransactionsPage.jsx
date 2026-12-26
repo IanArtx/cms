@@ -409,7 +409,7 @@ const ContributionModal = ({ isOpen, onClose, onSuccess, categories, shareholder
                             </div>
                         )}
                         {(includeSideFund || includeSavings || includeDeposit) && (
-                            <p className="text-xs text-gray-400 -mt-2">
+                            <p data-review-note className="text-xs text-gray-400 -mt-2">
                                 Contribution recorded: <strong>{contributionRemainder.toFixed(2)}</strong>
                             </p>
                         )}

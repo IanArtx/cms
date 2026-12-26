@@ -1,0 +1,29 @@
+%% v1.97.0 — round 2 asks each reserve; past pledges; holding status
+flowchart TD
+    A[Round 1 deadline passes] --> B{Month met?}
+    B -- yes --> R[Reserves released — nothing more owed]
+    B -- no --> C["Round 2 opens<br/>need = shortfall + carried forward<br/>shared among reserves in proportion"]
+    C --> Q["Each member with a reserve is asked<br/>(To do + notification)<br/>answer by: start + 7 days"]
+    Q --> D{Answer}
+    D -- Confirm --> L["Locked in: round-2 pledge owed<br/>pay by: answer-by + window days"]
+    D -- "Change (up to what is still needed)" --> L
+    D -- "I can't" --> X["Dropped — DECLINED kept<br/>(reserve DROPPED)"]
+    D -- "no answer by the day" --> Y["Dropped — NO_ANSWER kept"]
+    L --> M{Need covered?}
+    M -- yes --> Z["Questions still waiting → RELEASED"]
+    M -- "no, and all answered" --> AM["Once: confirmers asked<br/>'can you add more?' (optional, 3 days)"]
+    AM -- yes --> L2[Added to their round-2 pledge]
+    AM -- "no / no answer" --> S[Month stays short — shown on its page]
+    L --> P{Paid after the round-2 deadline?}
+    P -- "goal's round-2 fines ON" --> F[Fined: round-1 grace days and rates]
+    P -- "OFF (default)" --> NF[No fine]
+
+    subgraph Past months - one-off script
+        H1["Round-1 pledge above the equal share<br/>(month left round 1 before v1.93)"] --> H2["Shown as accepted + reserve called<br/>reserve_in_pledge — stays owed"]
+        H2 --> H3["Checks: pledged, paid, statuses,<br/>payments, fines, books unchanged → save"]
+    end
+
+    subgraph Holding status - URA Section D Part 1
+        K1["Related companies<br/>SUBSIDIARY / HOLDING_COMPANY, %, from-to"] --> K2{"In force on the<br/>tax year's last day"}
+        K2 --> K3["Neither · Holding · Subsidiary · Both"]
+    end

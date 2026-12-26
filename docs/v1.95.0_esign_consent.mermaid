@@ -1,0 +1,33 @@
+%% v1.95.0 — consent to electronic signatures, renewed every year (or six months)
+flowchart TD
+    subgraph SIGN["Someone signs something (document, resolution, minutes, FS approval, requisition receipt, proxy)"]
+        A["Sign"] --> Q{"Consent in force?<br/>(esignConsentService.assertConsent)"}
+        Q -->|"yes"| OK["Signed as before"]
+        Q -->|"no: none / ran out / withdrawn"| E["403 ESIGN_CONSENT_REQUIRED"]
+        E --> G["api/axios.js → the consent form opens<br/>(ESignConsentGate)"]
+        G -->|"Not now"| X["The signing fails with the message"]
+        G -->|"tick + Sign the consent"| C["POST /api/esign-consent/me"]
+        C -->|"the same request is sent again"| OK
+    end
+    subgraph FORM["Signing the consent form"]
+        C --> F1["Wording filled in: name, position, company,<br/>dates, Electronic Signatures Act + Data Protection Act (from Laws)"]
+        F1 --> F2["Signature image copied (snapshot)"]
+        F2 --> F3["esign_consents: ACTIVE<br/>valid_from = today (Kampala)<br/>valid_until = +12 (or 6) months − 1 day<br/>previous one → RENEWED"]
+        F3 --> F4["Document ESIGN_CONSENT, FINAL, DOC-ESC-…<br/>Compliance › Consents › E-signature › year<br/>owner = the person"]
+        F3 --> F5["Audit ESIGN_CONSENT_GIVEN"]
+    end
+    subgraph AUTO["Signatures the system prints by itself"]
+        P["Receipts, requisition forms (buildParties),<br/>share purchase receipt"] --> V{"That person's consent in force?"}
+        V -->|"yes"| IMG["Signature image printed"]
+        V -->|"no"| NAME["Name and position only<br/>(money work is not held up)"]
+    end
+    subgraph DAILY["Every morning 08:10 Kampala (runReminders)"]
+        R1["30 and 7 days before: notification + email"]
+        R2["Past valid_until: → EXPIRED, notification + email"]
+        R3["Never consented: asked once"]
+    end
+    subgraph WHO["Who sees what"]
+        W1["The person: My Profile › My signature<br/>(renew, withdraw, their forms)"]
+        W2["Admin, Secretary / Asst. Secretary, Directors:<br/>Office › E-signature consents + the forms in Documents"]
+        W3["Admin, Secretary / Asst. Secretary:<br/>period 12 / 6 months, wording (new version),<br/>ask everyone again"]
+    end

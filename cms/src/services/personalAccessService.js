@@ -54,6 +54,8 @@ const ACTIONS = [
     { code: 'APPROVE_DIVIDENDS', group: 'Approvals', label: 'Approve dividends', money: true },
     { code: 'APPROVE_SHARE_CAPITAL', group: 'Approvals', label: 'Approve share-capital changes and share-credit refunds', money: true },
     { code: 'APPROVE_CAPITAL_CALLS', group: 'Approvals', label: 'Approve pledge payments (capital calls)', money: true },
+    { code: 'APPROVE_BUDGET', group: 'Approvals', label: 'Approve the yearly budget and its changes', money: false }, // v1.99.0
+    { code: 'APPROVE_CAPITAL_GOALS', group: 'Approvals', label: 'Approve capital goals, their changes and cancellations', money: false }, // v1.98.0
     { code: 'PARDON_PLEDGES', group: 'Approvals', label: 'Pardon pledges and waive their fines (capital calls)', money: false }, // v1.90.0
     { code: 'PARDON_FINES', group: 'Approvals', label: 'Pardon fines', money: false }, // v1.93.0
     { code: 'ADOPT_LAWS', group: 'Approvals', label: 'Approve a new version of an Act (Laws)', money: false }, // v1.94.0
@@ -90,6 +92,8 @@ const AREAS = [
     { code: 'loans', label: 'Loans', api: ['/api/loans'] },
     { code: 'grants', label: 'Grants', api: ['/api/grants'] },
     { code: 'tax', label: 'Tax', api: ['/api/tax'] },
+    { code: 'statistics', label: 'Statistics', api: ['/api/statistics'] }, // v1.99.0
+    { code: 'budget', label: 'Budget', api: ['/api/budget'] }, // v1.99.0
     { code: 'reports', label: 'Reports & ledger (incl. financial statements)', api: ['/api/reports'] },
     { code: 'events', label: 'Events', api: ['/api/events'] },
     { code: 'meetings', label: 'Meetings & resolutions', api: ['/api/meetings'] },

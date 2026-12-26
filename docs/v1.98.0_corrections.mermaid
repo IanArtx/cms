@@ -1,0 +1,37 @@
+%% v1.98.0 — corrections: review before saving, goals approved, side fund credit, ledgers, documents not in use
+flowchart TD
+    subgraph Review before saving - every form
+        F1[Person fills in a form] --> F2["Check before saving:<br/>every field, as seen on the form"]
+        F2 -- Go back and change --> F1
+        F2 -- Confirm --> F3[Sent to the server]
+    end
+
+    subgraph Capital goals - one Director, never the person who asked
+        G1[New goal] --> G2["PROPOSED<br/>no months, no pledges"]
+        G2 -- Director approves --> G3["ACTIVE<br/>months are made"]
+        G2 -- Director refuses, with reason --> G4[REJECTED]
+        G4 -- corrected --> G2
+        G3 -- change asked for --> E{Money collected?}
+        E -- no --> E1["Every field; months made again"]
+        E -- yes --> E2["Title, description, target, end date, pledge day<br/>open and future months only"]
+        E1 --> E3[Director approves → applied]
+        E2 --> E3
+        G3 -- cancel asked for --> C1[Director approves]
+        C1 -- nothing collected --> C2["CANCELLED: disconnected<br/>record kept"]
+        C1 -- money collected --> C3["CANCELLED: all data kept<br/>unpaid pledges no longer owed"]
+        C2 --> C4[A new primary goal can be made]
+        C3 --> C4
+    end
+
+    subgraph Side fund - after a reversal
+        S1[Payment reversed] --> S2["Member total =<br/>months paid + credit − reversed amount"]
+        S2 --> S3[Spread over the months, oldest first]
+        S3 --> S4[Only what is left is credit]
+    end
+
+    subgraph Documents
+        D1["Marked: mistake, duplicate, replaced<br/>by its creator or the office"] --> D2{Signed or approved?}
+        D2 -- no --> D3["Not in use<br/>own section, stamped"]
+        D2 -- yes --> D4[A Director agrees] --> D3
+        D3 -- Use again, with reason --> D5[Back in use]
+    end

@@ -68,6 +68,7 @@ router.post('/',
         // itself validates it's the 1st of a month and falls within
         // [start_date, end_date] (a clearer, feature-specific message
         // than a raw isISO8601 failure would give).
+        body('fines_enabled').optional().isBoolean().withMessage('Late fines must be on or off'), // v1.98.1
         body('effective_from').optional({ nullable: true }).isISO8601().withMessage('effective_from must be a valid date'),
         // v1.78.0 — optional: tie a SECONDARY goal to an investment (existing or a new proposal)
         body('investment_id').optional({ nullable: true }).isInt({ min: 1 }).withMessage('Invalid investment'),
@@ -77,6 +78,26 @@ router.post('/',
     ],
     validateRequest,
     capitalGoalsController.createGoal
+);
+
+// ============================================================
+// LATE FINES: rates, days and the company switch (see /fine-settings below)
+// PATCH /api/capital-goals/fine-settings
+// ============================================================
+router.patch('/fine-settings',
+    requirePermissions(['CAPITAL_GOAL_MANAGE']),
+    [
+        body('grace_days').optional().isInt({ min: 0 }).withMessage('grace_days must be a non-negative whole number'),
+        body('fine_percentage_within_grace').optional().isFloat({ min: 0, max: 100 }).withMessage('fine_percentage_within_grace must be between 0 and 100'),
+        body('fine_percentage_after_grace').optional().isFloat({ min: 0, max: 100 }).withMessage('fine_percentage_after_grace must be between 0 and 100'),
+        body('iteration2_window_days').optional().isInt({ min: 1 }).withMessage('iteration2_window_days must be at least 1'),
+        body('reserve_confirm_days').optional().isInt({ min: 1, max: 60 }).withMessage('reserve_confirm_days must be 1 to 60'),
+        body('add_more_days').optional().isInt({ min: 1, max: 60 }).withMessage('add_more_days must be 1 to 60'),
+        body('fines_enabled').optional().isBoolean().withMessage('Late fines must be on or off'), // v1.98.1
+        body('reason').optional({ nullable: true }).isString().isLength({ max: 1000 }),
+    ],
+    validateRequest,
+    capitalGoalsController.updateFineSettings
 );
 
 // ============================================================
@@ -93,6 +114,13 @@ router.patch('/:id',
         body('currency_id').optional().isInt({ min: 1 }),
         body('start_date').optional().isISO8601(),
         body('end_date').optional().isISO8601(),
+        // v1.98.0 — every field of the goal can be corrected; a Director approves
+        body('goal_type').optional().isIn(['PRIMARY', 'SECONDARY']).withMessage('Choose primary or secondary'),
+        body('fiscal_year').optional().isInt({ min: 2000, max: 2200 }).withMessage('A valid year is required'),
+        body('call_deadline_day').optional().isInt({ min: 1, max: 28 }).withMessage('The pledge day must be between 1 and 28'),
+        body('effective_from').optional({ nullable: true, checkFalsy: true }).isISO8601().withMessage('"Adopted from" must be a valid date'),
+        body('fines_enabled').optional().isBoolean().withMessage('Late fines must be on or off'), // v1.98.1
+        body('reason').optional({ nullable: true }).isString().isLength({ max: 1000 }),
     ],
     validateRequest,
     capitalGoalsController.updateGoal
@@ -105,10 +133,22 @@ router.patch('/:id',
 router.post('/:id/cancel',
     requirePermissions(['CAPITAL_GOAL_MANAGE']),
     validators.idParam('id'),
-    [ body('reason').optional().trim() ],
+    [ body('reason').trim().isLength({ min: 5, max: 1000 }).withMessage('Give the reason (at least 5 characters)'), body('mistake').optional().isBoolean() ],
     validateRequest,
     capitalGoalsController.cancelGoal
 );
+
+// ============================================================
+// PROPOSALS, CHANGES AND CANCELLATIONS (v1.98.0) — one Director decides,
+// never the person who asked (checked in the controller)
+// ============================================================
+const noteRule = [body('note').optional({ nullable: true }).isString().isLength({ max: 1000 })];
+router.get('/changes', requirePermissions(['CAPITAL_GOAL_VIEW']), capitalGoalsController.listChanges);
+router.post('/changes/:id/approve', requirePermissions(['CAPITAL_GOAL_VIEW']), validators.idParam('id'), noteRule, validateRequest, capitalGoalsController.approveChange);
+router.post('/changes/:id/reject', requirePermissions(['CAPITAL_GOAL_VIEW']), validators.idParam('id'), noteRule, validateRequest, capitalGoalsController.rejectChange);
+router.post('/changes/:id/withdraw', requirePermissions(['CAPITAL_GOAL_VIEW']), validators.idParam('id'), validateRequest, capitalGoalsController.withdrawChange);
+router.get('/:id/changes', requirePermissions(['CAPITAL_GOAL_VIEW']), validators.idParam('id'), validateRequest, capitalGoalsController.listChanges);
+router.post('/:id/preview-change', requirePermissions(['CAPITAL_GOAL_MANAGE']), validators.idParam('id'), validateRequest, capitalGoalsController.previewChange);
 
 // ============================================================
 // MARK CAPITAL GOAL AS COMPLETED
@@ -186,17 +226,8 @@ router.get('/fine-settings',
     capitalGoalsController.getFineSettingsHandler
 );
 
-router.patch('/fine-settings',
-    requirePermissions(['CAPITAL_GOAL_MANAGE']),
-    [
-        body('grace_days').optional().isInt({ min: 0 }).withMessage('grace_days must be a non-negative whole number'),
-        body('fine_percentage_within_grace').optional().isFloat({ min: 0, max: 100 }).withMessage('fine_percentage_within_grace must be between 0 and 100'),
-        body('fine_percentage_after_grace').optional().isFloat({ min: 0, max: 100 }).withMessage('fine_percentage_after_grace must be between 0 and 100'),
-        body('iteration2_window_days').optional().isInt({ min: 1 }).withMessage('iteration2_window_days must be at least 1'),
-    ],
-    validateRequest,
-    capitalGoalsController.updateFineSettings
-);
+// PATCH /fine-settings is registered above PATCH /:id (v1.98.1): below it,
+// "fine-settings" was read as a goal's id and saving always failed.
 
 // ============================================================
 // CAPITAL GOAL TRACKING TOGGLE (v1.51.0) — company-wide on/off
@@ -309,6 +340,28 @@ router.post('/pledges/:id/pardon',
     body('waive_penalties').optional().isBoolean().withMessage('waive_penalties must be true or false'),
     validateRequest,
     adjustmentsController.pardonPledge
+);
+
+// v1.97.0 — round 2: the reserve questions and their answers
+router.get('/reserve-requests/me', pledgeFlow.myReserveRequests);
+router.get('/reserve-requests/:id', requirePermissions(['CAPITAL_GOAL_VIEW']), validators.idParam('id'), validateRequest, pledgeFlow.reserveRequest);
+router.post('/reserve-requests/:id/answer',
+    validators.idParam('id'),
+    body('answer').isIn(['confirm', 'change', 'decline', 'CONFIRM', 'CHANGE', 'DECLINE']).withMessage('Answer with confirm, change or decline'),
+    body('amount').optional({ nullable: true }).isFloat({ gt: 0 }).withMessage('The amount must be above 0'),
+    body('note').optional({ nullable: true }).isString().isLength({ max: 500 }),
+    validateRequest,
+    pledgeFlow.answerReserve
+);
+router.get('/monthly-calls/:id/reserve-requests',
+    requirePermissions(['CAPITAL_GOAL_VIEW']), validators.idParam('id'), validateRequest, pledgeFlow.callReserveRequests);
+router.put('/:id/round2-fines',
+    requirePermissions(['CAPITAL_GOAL_MANAGE']),
+    validators.idParam('id'),
+    body('enabled').isBoolean().withMessage('enabled must be true or false'),
+    body('reason').trim().isLength({ min: 3 }).withMessage('Give a reason'),
+    validateRequest,
+    pledgeFlow.setRound2Fines
 );
 
 // ============================================================

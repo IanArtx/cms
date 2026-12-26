@@ -1316,4 +1316,5 @@ module.exports = {
     computeBalanceSheet,
     computeIncomeStatement,
     computeCashFlowStatement,
+    computeCashPositionThrough, // v1.100.0
 };

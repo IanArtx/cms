@@ -6,14 +6,21 @@
 const router = require('express').Router();
 const { body } = require('express-validator');
 const { validateRequest, validators, notFutureDate } = require('../middleware/validate');
-const { authenticate, requireAssignedRole, requireConsent, blockFinanceRestricted, requirePermissions, requireFinancialAccess } = require('../middleware/auth');
+const { authenticate, requireAssignedRole, requireConsent, blockFinanceRestricted, requirePermissions, requireRoles, requireFinancialAccess } = require('../middleware/auth');
 const sideFundController = require('../controllers/sideFundController');
 const { holdMoneyEntry } = require('../middleware/holdMoneyEntry'); // v1.73.0
+const ledger = require('../controllers/memberLedgerController'); // v1.98.0
 
 router.use(authenticate);
 router.use(requireAssignedRole);
 router.use(requireConsent);
 router.use(blockFinanceRestricted);
+
+// v1.98.0 — the ledger: my own; everyone's for the Treasurer, Assistant
+// Treasurer, Directors and Admin
+router.get('/ledger/me', ledger.sideFundMine);
+router.get('/ledger', requireRoles(ledger.LEDGER_ROLES), ledger.sideFundAll);
+router.get('/ledger/members/:userId', requireRoles(ledger.LEDGER_ROLES), validators.idParam('userId'), validateRequest, ledger.sideFundOne);
 
 // ------------------------------------------------------------
 // STATIC ROUTES — must be declared before any /:id route below.

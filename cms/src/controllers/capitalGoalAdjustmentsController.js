@@ -56,7 +56,7 @@ const listUnassigned = asyncHandler(async (req, res) => {
                COALESCE((SELECT json_agg(json_build_object('id', g.id, 'title', g.title, 'goal_type', g.goal_type, 'status', g.status)
                                          ORDER BY g.goal_type NULLS LAST, g.start_date)
                          FROM capital_goals g
-                         WHERE g.status <> 'CANCELLED' AND g.start_date <= sc.contribution_date AND g.end_date >= sc.contribution_date), '[]') AS goals
+                         WHERE g.status NOT IN ('CANCELLED', 'PROPOSED', 'REJECTED') AND g.start_date <= sc.contribution_date AND g.end_date >= sc.contribution_date), '[]') AS goals
         FROM   shareholder_contributions sc
         JOIN   users u ON u.id = sc.user_id
         LEFT JOIN currencies cur ON cur.id = sc.currency_id
@@ -142,7 +142,7 @@ const setContributionGoal = asyncHandler(async (req, res) => {
         let goal = null;
         if (goalId) {
             const g = await client.query(`SELECT id, title, status, start_date::text AS s, end_date::text AS e FROM capital_goals WHERE id = $1`, [goalId]);
-            if (!g.rows.length || g.rows[0].status === 'CANCELLED') throw createError.badRequest('The capital goal chosen does not exist or was cancelled.');
+            if (!g.rows.length || !['ACTIVE', 'COMPLETED'].includes(g.rows[0].status)) throw createError.badRequest('The capital goal chosen does not exist or was cancelled.');
             goal = g.rows[0];
             if (contribution.d < goal.s || contribution.d > goal.e) {
                 throw createError.badRequest(`"${goal.title}" runs from ${goal.s} to ${goal.e}; this contribution is dated ${contribution.d}.`);

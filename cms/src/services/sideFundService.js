@@ -26,7 +26,8 @@
 // existing DB transaction (it takes `client`, never opens its own).
 // ============================================================
 
-const { query } = require('../config/database');
+const { query, withTransaction } = require('../config/database');
+const { createError } = require('../utils/errors');
 const { logAction, ACTIONS, MODULES } = require('./auditService');
 
 const applySideFundPayment = async (client, {
@@ -195,31 +196,15 @@ const generateDuesForPeriod = async (period) => {
         `, [s.user_id, period, dueAmount, dueDate]);
         if (result.rows.length === 0) continue;
         created++;
-        const newDueId = result.rows[0].id;
 
+        // v1.98.0 — credit goes to the oldest unpaid month first, not
+        // simply to the month just made (see rebalanceMember below).
         const creditResult = await query(
             'SELECT credit_balance FROM side_fund_member_credit WHERE user_id = $1',
             [s.user_id]
         );
-        const creditBalance = parseFloat(creditResult.rows[0]?.credit_balance || 0);
-        if (creditBalance > 0) {
-            const applied = Math.min(creditBalance, parseFloat(dueAmount));
-            const newStatus = applied >= parseFloat(dueAmount) ? 'PAID' : 'PARTIAL';
-            await query(`
-                UPDATE side_fund_dues
-                SET    amount_paid = $1, status = $2, paid_from_credit = TRUE,
-                       paid_date = CURRENT_DATE, updated_at = NOW()
-                WHERE  id = $3
-            `, [applied, newStatus, newDueId]);
-            await query(`
-                UPDATE side_fund_member_credit
-                SET    credit_balance = credit_balance - $1, updated_at = NOW()
-                WHERE  user_id = $2
-            `, [applied, s.user_id]);
-            await query(`
-                INSERT INTO side_fund_credit_ledger (user_id, delta, reason, related_due_id)
-                VALUES ($1, $2, $3, $4)
-            `, [s.user_id, -applied, `Applied automatically to ${period} due`, newDueId]);
+        if (parseFloat(creditResult.rows[0]?.credit_balance || 0) > 0) {
+            await withTransaction((client) => rebalanceMember(client, s.user_id, { reason: `Credit used when the ${period} due was made` }));
             creditApplied++;
         }
     }
@@ -279,4 +264,172 @@ const backfillDuesFromPeriod = async (fromPeriod) => {
     return results;
 };
 
-module.exports = { applySideFundPayment, generateDuesForPeriod, backfillDuesFromPeriod };
+// ============================================================
+// REWORK A MEMBER'S MONTHS AND CREDIT (v1.98.0)
+//
+// Requested 26 Dec 2026: "side fund credit is not respecting reversal
+// rules since we had an incident where a member got credit for paying
+// more in the side fund but the money was reversed though the credit
+// amount stayed and the past months of the side fund were deducted
+// instead."
+//
+// What happened: the same payment was entered twice. The first entry
+// paid the months, the second was kept as credit. Reversing the FIRST
+// one re-opened the months while the credit of the second one stayed.
+//
+// The rule from now on: what a member has in the fund (months paid +
+// credit) is one amount. After a reversal that amount goes down by
+// exactly what was reversed, and what is left is spread again over the
+// months, OLDEST FIRST; only what is left after every month is credit.
+// So credit can never exist while an earlier month is unpaid, whichever
+// of the payments was reversed and whether or not the credit had already
+// been used for a later month.
+//
+//   remove   amount taken out (the reversed payment); 0 = only put the
+//            existing amount in the right order
+//
+// Only the member's current membership is touched: months settled by an
+// earlier exit payout stay as they are.
+// ============================================================
+const r4 = (v) => Math.round((Number(v) + Number.EPSILON) * 10000) / 10000;
+
+const rebalanceMember = async (client, userId, { remove = 0, reason = 'Months and credit put in order', recordedBy = null } = {}) => {
+    const member = (await client.query('SELECT * FROM side_fund_members WHERE user_id = $1 FOR UPDATE', [userId])).rows[0];
+    if (!member || !member.is_in) {
+        if (r4(remove) > 0) {
+            throw createError.badRequest(
+                'Cannot reverse — this member has left the side fund and their share was already worked out and paid. ' +
+                'Correct it with a new entry instead.');
+        }
+        return { userId, changed: [], creditBefore: 0, creditAfter: 0, standing: 0 };
+    }
+    const dues = (await client.query(`
+        SELECT id, period, amount_due, amount_paid, status, transaction_id, paid_date::text AS paid_date, paid_from_credit
+        FROM   side_fund_dues WHERE user_id = $1 AND period >= $2
+        ORDER  BY period FOR UPDATE`, [userId, member.start_period])).rows;
+    const creditRow = (await client.query('SELECT credit_balance FROM side_fund_member_credit WHERE user_id = $1 FOR UPDATE', [userId])).rows[0];
+    const creditBefore = r4(creditRow ? creditRow.credit_balance : 0);
+    const paidBefore = r4(dues.reduce((s, d) => s + parseFloat(d.amount_paid), 0));
+    const standing = r4(paidBefore + creditBefore - parseFloat(remove || 0));
+    if (standing < -0.0001) {
+        throw createError.badRequest(
+            `Cannot reverse — this member has ${r4(paidBefore + creditBefore)} in the side fund, less than the ${r4(remove)} being reversed.`);
+    }
+
+    // Which payment covers which month — the payments that still stand,
+    // oldest first; money from before payments were tracked comes first.
+    const payments = (await client.query(`
+        SELECT a.transaction_id, SUM(a.amount) AS amount, t.value_date::text AS value_date
+        FROM   side_fund_payment_applications a JOIN transactions t ON t.id = a.transaction_id
+        WHERE  a.user_id = $1 AND a.is_reversed = FALSE AND t.is_reversed = FALSE
+        GROUP  BY a.transaction_id, t.value_date
+        ORDER  BY t.value_date, a.transaction_id`, [userId])).rows
+        .map((p) => ({ tx: p.transaction_id, date: p.value_date, left: r4(p.amount) }));
+    let known = r4(payments.reduce((s, p) => s + p.left, 0));
+    while (known > standing + 0.0001 && payments.length) { // payments of an earlier membership
+        const over = r4(known - standing);
+        const cut = Math.min(over, payments[0].left);
+        payments[0].left = r4(payments[0].left - cut);
+        known = r4(known - cut);
+        if (payments[0].left <= 0) payments.shift();
+    }
+    const sources = r4(standing - known) > 0 ? [{ tx: null, date: null, left: r4(standing - known) }, ...payments] : payments;
+
+    const thisPeriod = currentPeriod();
+    const changed = [];
+    for (const due of dues) {
+        const owed = r4(due.amount_due);
+        let paid = 0;
+        let last = null;
+        while (paid < owed && sources.length) {
+            const src = sources[0];
+            const take = Math.min(src.left, r4(owed - paid));
+            paid = r4(paid + take);
+            src.left = r4(src.left - take);
+            last = src;
+            if (src.left <= 0) sources.shift();
+        }
+        const status = paid >= owed ? 'PAID'
+            : due.period < thisPeriod ? 'DEFAULTED'
+                : paid > 0 ? 'PARTIAL' : 'PENDING';
+        const txId = paid > 0 ? (last && last.tx ? last.tx : due.transaction_id) : null;
+        const paidDate = paid > 0 ? ((last && last.date) || due.paid_date) : null;
+        const fromCredit = paid > 0 && !!(last && last.date) && last.date.slice(0, 7) < due.period;
+        const moved = Math.abs(paid - parseFloat(due.amount_paid)) > 0.0001;
+        if (moved || (status !== due.status && !(status === 'DEFAULTED' && ['PENDING', 'PARTIAL'].includes(due.status))) || txId !== due.transaction_id) {
+            await client.query(`
+                UPDATE side_fund_dues
+                SET    amount_paid = $1, status = $2, transaction_id = $3, paid_date = $4, paid_from_credit = $5, updated_at = NOW()
+                WHERE  id = $6`, [paid, status, txId, paidDate, fromCredit, due.id]);
+        }
+        if (moved) changed.push({ period: due.period, before: r4(due.amount_paid), after: paid, due: owed, status });
+    }
+    const creditAfter = r4(sources.reduce((s, x) => s + x.left, 0));
+    if (Math.abs(creditAfter - creditBefore) > 0.0001) {
+        await client.query(`
+            INSERT INTO side_fund_member_credit (user_id, credit_balance, updated_at) VALUES ($1, $2, NOW())
+            ON CONFLICT (user_id) DO UPDATE SET credit_balance = $2, updated_at = NOW()`, [userId, creditAfter]);
+        await client.query('INSERT INTO side_fund_credit_ledger (user_id, delta, reason) VALUES ($1, $2, $3)',
+            [userId, r4(creditAfter - creditBefore), reason]);
+    }
+    if (recordedBy && (changed.length || creditAfter !== creditBefore)) {
+        await logAction(recordedBy, ACTIONS.SIDE_FUND_CREDIT_APPLIED, MODULES.FINANCE, {
+            recordType: 'side_fund_members', recordId: userId,
+            oldValues: { credit: creditBefore, months: changed.map((c) => ({ period: c.period, paid: c.before })) },
+            newValues: { credit: creditAfter, months: changed.map((c) => ({ period: c.period, paid: c.after })) },
+            description: `Side fund months and credit of member #${userId} reworked: ${reason}`,
+            client,
+        });
+    }
+    return { userId, changed, creditBefore, creditAfter, standing };
+};
+
+// Who made a side fund payment, and how much of it was theirs. Payments
+// from before v1.41.0 kept no record; the member is then found from the
+// month or the credit entry that names the payment. Returns null when it
+// cannot be known for certain (several members, or no trace).
+const payersOf = async (client, { transactionId, amount, referenceCode }) => {
+    const known = await client.query(`
+        SELECT user_id, SUM(amount) AS amount, MAX(is_reversed::int) AS reversed
+        FROM   side_fund_payment_applications WHERE transaction_id = $1 GROUP BY user_id`, [transactionId]);
+    if (known.rows.length) return { tracked: true, payers: known.rows.map((r) => ({ userId: r.user_id, amount: r4(r.amount) })), reversed: known.rows.some((r) => r.reversed) };
+    const traces = await client.query(`
+        SELECT DISTINCT user_id FROM (
+            SELECT user_id FROM side_fund_dues WHERE transaction_id = $1
+            UNION ALL
+            SELECT user_id FROM side_fund_credit_ledger WHERE $2::text IS NOT NULL AND position($2::text in reason) > 0
+        ) x`, [transactionId, referenceCode || null]);
+    if (traces.rows.length !== 1) return null;
+    return { tracked: false, payers: [{ userId: traces.rows[0].user_id, amount: r4(amount) }], reversed: false };
+};
+
+// Take a reversed payment out of the side fund records of everyone it was
+// for. Called by transactionsController when a payment is reversed.
+const reversePayment = async (client, { transactionId, amount, referenceCode, reversalReference, userId }) => {
+    const who = await payersOf(client, { transactionId, amount, referenceCode });
+    if (!who) {
+        throw createError.badRequest(
+            'Cannot reverse — this side fund payment is from before payments were tracked, and the system cannot tell for certain ' +
+            'which member it was for. Reversing it would leave that member\'s months and credit wrong. Please ask the administrator.');
+    }
+    if (!who.tracked) {
+        for (const p of who.payers) {
+            await client.query(`
+                INSERT INTO side_fund_payment_applications (transaction_id, user_id, due_id, application_type, amount)
+                VALUES ($1, $2, NULL, 'CREDIT_BANKED', $3)`, [transactionId, p.userId, p.amount]);
+        }
+    }
+    await client.query(`
+        UPDATE side_fund_payment_applications SET is_reversed = TRUE, reversed_at = NOW(), reversed_by = $1
+        WHERE  transaction_id = $2 AND is_reversed = FALSE`, [userId, transactionId]);
+    const results = [];
+    for (const p of who.payers) {
+        results.push({
+            ...(await rebalanceMember(client, p.userId, { remove: p.amount, reason: `Payment ${referenceCode || `#${transactionId}`} was reversed (${reversalReference})`, recordedBy: userId })),
+            amount: p.amount,
+        });
+    }
+    return results;
+};
+
+module.exports = { applySideFundPayment, generateDuesForPeriod, backfillDuesFromPeriod, rebalanceMember, payersOf, reversePayment };

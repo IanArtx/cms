@@ -17,12 +17,18 @@ import { MODULES, MODULE_GROUPS } from './manualModules';
 
 export { GENERAL_CHAPTERS, ROLES, PERMISSION_NOTE, MODULES, MODULE_GROUPS };
 
-export const MANUAL_EDITION = '1.83.0';
+export const MANUAL_EDITION = '1.100.1';
 
 // ------------------------------------------------------------
 // "I want to …" — the quick map (Part 4). `page` is a module id.
 // ------------------------------------------------------------
 const WANTS = [
+    { want: 'See what one share is worth and how the company is doing', where: 'Menu › Statistics', page: 'statistics' },
+    { want: 'See my own payments in figures', where: 'Menu › Statistics › My figures', page: 'statistics' },
+    { want: 'See where the company\'s cash went', where: 'Menu › Statistics › Money and FX', page: 'statistics' },
+    { want: 'See what must be filed next, or mark it as done', where: 'Menu › Statistics › Legal deadlines', page: 'statistics' },
+    { want: 'Read this manual with pictures', where: 'Office › About & manual › Download manual › With pictures', page: 'about' },
+    { want: 'Compare the costs with the budget', where: 'Money › Budget', page: 'budget' },
     { want: 'See the company\'s balances', where: 'Top bar › Balances, or Money › Accounts', page: 'accounts' },
     { want: 'Record a shareholder\'s capital contribution', where: 'Money › Transactions › Record › Record Contribution (or + New)', page: 'transactions' },
     { want: 'Record an expense', where: 'Money › Transactions › Record › Record Expense (or + New)', page: 'transactions' },
@@ -51,6 +57,11 @@ const WANTS = [
     { want: 'Create an event and email people', where: 'Office › Events › New Event', page: 'events' },
     { want: 'Call a meeting and take minutes', where: 'Office › Meetings & resolutions › Convene a meeting', page: 'meetings' },
     { want: 'Sign a written resolution', where: 'Dashboard › Read and sign, or Office › Meetings & resolutions', page: 'meetings' },
+    { want: 'See every movement of my savings', where: "Members' funds › Savings › Ledger", page: 'savings' },
+    { want: 'See every movement of my side fund', where: "Members' funds › Side fund › Ledger", page: 'side-fund' },
+    { want: 'Correct or cancel a capital goal', where: "Members' funds › Capital goals › open the goal › Correct or change / Cancel Goal", page: 'capital-goals' },
+    { want: 'Print everything about a project, goal or investment', where: 'Open it › Documentation › Open the documentation', page: 'projects' },
+    { want: 'Set aside a wrong or duplicate document', where: 'Office › Documents › the crossed circle on its row', page: 'documents' },
     { want: 'Upload or find a document', where: 'Office › Documents › Library (tiles) or Upload', page: 'documents' },
     { want: 'Make a document from a template', where: 'Office › Documents › Generate', page: 'documents' },
     { want: 'Sign documents waiting for me', where: 'Office › Documents › Pending My Signature', page: 'documents' },

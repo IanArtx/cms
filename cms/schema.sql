@@ -8046,5 +8046,708 @@ COMMENT ON COLUMN events.last_occurrence_notified IS
     'v1.94.0 — the day the members were last told of this repeating event (the anniversary), so they are told once a year.';
 
 -- ============================================================
--- END OF SCHEMA — v1.94.0
+-- MIGRATION v1.95.0 — CONSENT TO ELECTRONIC SIGNATURES, RENEWED
+--
+-- Requested directly (7 Dec 2026, pending-pack item 11; started
+-- 21 Dec 2026):
+--   "regularly the system requests the users registers consent of the
+--    use of the electronic signatures which forms are kept in the
+--    records and accessible in there respective categorisation. the
+--    regularity can be yearly or semi-annually. this we can make in the
+--    next version update with a revise wording of the template."
+-- Confirmed 21 Dec 2026:
+--   * renewed every year (the Admin can choose every six months);
+--   * without a valid consent nobody signs: the consent form opens
+--     first, and the signing carries on once it is signed;
+--   * besides the person, the Admin, the Secretary / Assistant
+--     Secretary and the Directors see everyone's forms and the register.
+--
+-- WHAT IS NEW
+--   esign_consent_settings  one row: how long a consent lasts (12 or 6
+--                           months), the wording (with its version), the
+--                           reminder days before it runs out
+--   esign_consents          every consent given: the wording as signed,
+--                           the signature snapshot, valid until, the
+--                           filed form (documents.id), withdrawn or
+--                           replaced by a later one, reminders sent
+--   document type ESIGN_CONSENT (the filed forms, under
+--   Compliance › Consents › E-signature › <year>)
+--   Laws: the Electronic Signatures Act and the Data Protection and
+--   Privacy Act, cited by the form.
+--
+-- EXISTING DATA: nobody has a consent yet. Each person is asked the
+-- first time they sign after the update (and told once by the system).
+-- Documents signed before stay as they are.
+-- ============================================================
+
+
+-- ------------------------------------------------------------
+-- 1. THE SETTINGS AND THE WORDING
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS esign_consent_settings (
+    id                INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    period_months     INTEGER      NOT NULL DEFAULT 12 CHECK (period_months IN (6, 12)),
+    reminder_days     INTEGER[]    NOT NULL DEFAULT ARRAY[30, 7],
+    wording_version   INTEGER      NOT NULL DEFAULT 1,
+    wording           TEXT         NOT NULL,
+    updated_by        INTEGER      REFERENCES users(id),
+    updated_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+INSERT INTO esign_consent_settings (id, wording) VALUES (1, $w$CONSENT TO THE USE OF ELECTRONIC SIGNATURES
+
+I, {signer_name}, {signer_position} of {company}, consent to signing the company's documents and records electronically in the company's management system, as set out below.
+
+1. My electronic signature. My electronic signature is the image of my handwritten signature that I drew or uploaded under My Profile › Signature, applied to a document when I choose to sign it in the system after signing in with my own account (my password and, where it is set up, my two-step verification). A copy of the image is kept with each document I sign, with the date and time, so that a later change of my signature does not alter anything I signed.
+
+2. Same effect as signing on paper. I agree that a document I sign in this way is signed by me and has the same effect as if I had signed it by hand{esign_cite}, and I will not deny that effect only because it was signed electronically.
+
+3. What I may sign. This covers the documents my position in the company allows me to sign, including notices, registers of attendance, forms of proxy, minutes, resolutions, receipts, requisition forms, share certificates and the annual financial statements.
+
+4. Keeping my account to myself. I will not share my password or sign-in codes, and I will tell the Company Secretary or an Administrator at once if I believe someone else has used my account. The company may stop my signing until the matter is settled.
+
+5. Paper stays available. I may ask for any document to be printed for signing by hand instead.
+
+6. My personal data. My signature image, my name and the record of when I signed are kept with the company's records and shown only to those entitled to see them{data_cite}.
+
+7. Period and withdrawal. This consent is valid from {signed_date} until {valid_until} ({period}), and I will be asked to renew it. I may withdraw it at any time in the system; withdrawing does not affect documents I signed before.$w$)
+ON CONFLICT (id) DO NOTHING;
+
+-- Every wording ever used, kept (asked 22 Dec 2026: "it should be
+-- editable and versions of it also kept"). The settings row holds the
+-- one in use; each save adds a version here with who, when and why.
+CREATE TABLE IF NOT EXISTS esign_consent_wordings (
+    version       INTEGER      PRIMARY KEY,
+    wording       TEXT         NOT NULL,
+    period_months INTEGER      NOT NULL,
+    reason        TEXT,
+    created_by    INTEGER      REFERENCES users(id),
+    created_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+INSERT INTO esign_consent_wordings (version, wording, period_months, reason)
+SELECT wording_version, wording, period_months, 'The first wording (v1.95.0)'
+FROM esign_consent_settings WHERE id = 1
+ON CONFLICT (version) DO NOTHING;
+
+-- ------------------------------------------------------------
+-- 2. THE CONSENTS GIVEN
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS esign_consents (
+    id                       SERIAL PRIMARY KEY,
+    user_id                  INTEGER      NOT NULL REFERENCES users(id),
+    status                   VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE'
+                             CHECK (status IN ('ACTIVE', 'RENEWED', 'WITHDRAWN', 'EXPIRED')),
+    wording_version          INTEGER      NOT NULL,
+    wording_as_signed        TEXT         NOT NULL,       -- the text the person read and signed, filled in
+    signed_at                TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    valid_from               DATE         NOT NULL,
+    valid_until              DATE         NOT NULL,       -- last day it is valid
+    period_months            INTEGER      NOT NULL,
+    signature_snapshot_path  TEXT         NOT NULL,
+    document_id              INTEGER      REFERENCES documents(id),
+    ip_address               VARCHAR(64),
+    user_agent               TEXT,
+    renewed_by_consent_id    INTEGER      REFERENCES esign_consents(id),
+    withdrawn_at             TIMESTAMPTZ,
+    withdrawal_reason        TEXT,
+    reminded_days            INTEGER[]    NOT NULL DEFAULT ARRAY[]::INTEGER[], -- reminders already sent (days before)
+    expiry_notified_at       TIMESTAMPTZ,
+    created_at               TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    CHECK (valid_until >= valid_from)
+);
+-- one consent in force per person
+CREATE UNIQUE INDEX IF NOT EXISTS uq_esign_consents_active ON esign_consents (user_id) WHERE status = 'ACTIVE';
+CREATE INDEX IF NOT EXISTS idx_esign_consents_user ON esign_consents (user_id, signed_at DESC);
+
+-- ------------------------------------------------------------
+-- 3. DOCUMENT TYPE ESIGN_CONSENT (each CHECK re-created with the full list)
+-- ------------------------------------------------------------
+DO $$
+DECLARE
+    all_types TEXT := $t$'MEETING_MINUTES','MEETING_AGENDA','INVESTMENT_PROPOSAL',
+        'FINANCIAL_REPORT_GENERAL','FINANCIAL_REPORT_INDIVIDUAL','RECEIPT','RESOLUTION','CONTRACT',
+        'LOAN_AGREEMENT','GRANT_AGREEMENT','AUDITOR_FEEDBACK','AUDIT_REPORT','OTHER','SHARE_CERTIFICATE',
+        'NOTICE_OF_MEETING','PROXY_FORM','ATTENDANCE_REGISTER','WRITTEN_RESOLUTION','CERTIFIED_RESOLUTION',
+        'BOND_CERTIFICATE','PROJECT_PROPOSAL','PROJECT_REPORT','REQUISITION_FORM','ESIGN_CONSENT'$t$;
+    r RECORD;
+BEGIN
+    FOR r IN
+        SELECT c.conrelid::regclass::text AS tbl, c.conname,
+               CASE WHEN c.conrelid = 'document_templates'::regclass THEN 'template_type' ELSE 'document_type' END AS col
+        FROM   pg_constraint c
+        WHERE  c.contype = 'c'
+        AND    c.conrelid IN ('documents'::regclass, 'document_templates'::regclass,
+                              'signature_requirements'::regclass, 'document_stamp_requirements'::regclass)
+        AND    pg_get_constraintdef(c.oid) LIKE '%MEETING_MINUTES%'
+        AND    pg_get_constraintdef(c.oid) NOT LIKE '%ESIGN_CONSENT%'
+    LOOP
+        EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I', r.tbl, r.conname);
+        EXECUTE format('ALTER TABLE %s ADD CONSTRAINT %I CHECK (%I IN (%s))', r.tbl, r.conname, r.col, all_types);
+    END LOOP;
+END $$;
+
+-- ------------------------------------------------------------
+-- 4. LAWS (v1.94.0): the two Acts the consent form cites
+-- ------------------------------------------------------------
+DO $$
+DECLARE
+    v_act INTEGER;
+    v_old INTEGER;
+    v_new INTEGER;
+BEGIN
+    IF to_regclass('public.legal_acts') IS NULL THEN RETURN; END IF;
+
+    INSERT INTO legal_acts (code, short_title, description, sort_order) VALUES
+     ('ELECTRONIC_SIGNATURES', 'Electronic Signatures Act', 'The consent to electronic signatures (My Profile › Signature).', 40),
+     ('DATA_PROTECTION', 'Data Protection and Privacy Act', 'The consent to electronic signatures: the signature image as personal data.', 50)
+    ON CONFLICT (code) DO NOTHING;
+
+    INSERT INTO legal_provisions (act_id, key, title, used_for, sort_order)
+    SELECT a.id, v.key, v.title, v.used_for, 10
+    FROM (VALUES
+      ('ELECTRONIC_SIGNATURES', 'ELECTRONIC_SIGNATURES.SIGNATURE_REQUIREMENT', 'Compliance with a requirement for a signature', 'The consent form: an electronic signature has the effect of a signature.'),
+      ('DATA_PROTECTION', 'DATA_PROTECTION.CONSENT', 'Consent to collect or process personal data', 'The consent form: keeping the signature image and the signing record.')
+    ) AS v(act, key, title, used_for)
+    JOIN legal_acts a ON a.code = v.act
+    ON CONFLICT (key) DO NOTHING;
+
+    -- Electronic Signatures Act: Act 7 of 2011 → Cap. 98 (2023); s.4 in both
+    SELECT id INTO v_act FROM legal_acts WHERE code = 'ELECTRONIC_SIGNATURES';
+    IF NOT EXISTS (SELECT 1 FROM legal_act_versions WHERE act_id = v_act) THEN
+        INSERT INTO legal_act_versions (act_id, citation, heading, in_force_from, source, notes, status, adopted_at, decision_reason)
+        VALUES (v_act, 'Electronic Signatures Act, 2011', 'THE ELECTRONIC SIGNATURES ACT, 2011', DATE '2011-04-15',
+                'Act 7 of 2011 (commenced 15 April 2011).', 'Set up by the v1.95.0 update.', 'ADOPTED', NOW(),
+                'Set up by the v1.95.0 update.')
+        RETURNING id INTO v_old;
+        INSERT INTO legal_act_versions (act_id, citation, heading, in_force_from, source, notes, status, based_on_version_id, submitted_at)
+        VALUES (v_act, 'Electronic Signatures Act, Cap. 98', 'THE ELECTRONIC SIGNATURES ACT, CAP. 98', DATE '2023-12-31',
+                'Revised Edition of the Laws of Uganda, 2023 — ulii.org/en/akn/ug/act/2011/7.',
+                'Prepared by the v1.95.0 update. Check the section number before approving.', 'PENDING_APPROVAL', v_old, NOW())
+        RETURNING id INTO v_new;
+        INSERT INTO legal_version_sections (version_id, provision_id, reference)
+        SELECT x.v, p.id, 's.4' FROM legal_provisions p CROSS JOIN (VALUES (v_old), (v_new)) AS x(v)
+        WHERE p.key = 'ELECTRONIC_SIGNATURES.SIGNATURE_REQUIREMENT';
+    END IF;
+
+    -- Data Protection and Privacy Act: Act 9 of 2019 → Cap. 97 (2023); s.7
+    SELECT id INTO v_act FROM legal_acts WHERE code = 'DATA_PROTECTION';
+    IF NOT EXISTS (SELECT 1 FROM legal_act_versions WHERE act_id = v_act) THEN
+        INSERT INTO legal_act_versions (act_id, citation, heading, in_force_from, source, notes, status, adopted_at, decision_reason)
+        VALUES (v_act, 'Data Protection and Privacy Act, 2019', 'THE DATA PROTECTION AND PRIVACY ACT, 2019', DATE '2019-05-03',
+                'Act 9 of 2019.', 'Set up by the v1.95.0 update.', 'ADOPTED', NOW(), 'Set up by the v1.95.0 update.')
+        RETURNING id INTO v_old;
+        INSERT INTO legal_act_versions (act_id, citation, heading, in_force_from, source, notes, status, based_on_version_id, submitted_at)
+        VALUES (v_act, 'Data Protection and Privacy Act, Cap. 97', 'THE DATA PROTECTION AND PRIVACY ACT, CAP. 97', DATE '2023-12-31',
+                'Revised Edition of the Laws of Uganda, 2023.',
+                'Prepared by the v1.95.0 update. Check the section number before approving.', 'PENDING_APPROVAL', v_old, NOW())
+        RETURNING id INTO v_new;
+        INSERT INTO legal_version_sections (version_id, provision_id, reference)
+        SELECT x.v, p.id, 's.7' FROM legal_provisions p CROSS JOIN (VALUES (v_old), (v_new)) AS x(v)
+        WHERE p.key = 'DATA_PROTECTION.CONSENT';
+    END IF;
+END $$;
+
+COMMENT ON TABLE esign_consent_settings IS
+    'v1.95.0 — how long a consent to electronic signatures lasts (12 or 6 months), its wording ({placeholders} filled in when signed) and the reminder days.';
+COMMENT ON TABLE esign_consent_wordings IS
+    'v1.95.0 — every wording of the consent form, kept: version, text, period, who saved it, when and why. The one in use is also in esign_consent_settings.';
+COMMENT ON TABLE esign_consents IS
+    'v1.95.0 — every consent to electronic signatures: the wording as signed, the signature snapshot, the period, the filed form. One ACTIVE per person; RENEWED when a new one replaces it, WITHDRAWN by the person, EXPIRED after valid_until. Signing is refused without an ACTIVE one that is still valid.';
+
+-- ============================================================
+-- MIGRATION v1.97.0 — ROUND 2 ASKS EACH RESERVE TO BE CONFIRMED;
+-- HOLDING STATUS (URA RETURN, SECTION D PART 1)
+--
+-- Requested 23 Dec 2026 (pending-pack items 13 and 14):
+--   "when a months target is not met and it's then it's second round,
+--    the money in one's reserves should offer one a prompt to confirm
+--    whether they still can make the reserve amount. They can also
+--    adjust the amount up or down and then after they confirm that
+--    amount they lock in is owed and also subject to fines if set. If a
+--    member selects that they can no longer contribute the reserve
+--    amount, it is dropped but a clear record of it is kept for
+--    statistics evaluations."
+-- Confirmed the same day:
+--   * 7 days to answer; no answer = dropped (kept as "no answer").
+--   * Changing up is allowed only up to what the month still needs.
+--   * Round-2 fines: a setting on each goal, off by default; when on,
+--     the same grace days and rates as round 1, counted from the
+--     round-2 payment deadline.
+--   * If the month is still short once everyone has answered, the
+--     members who confirmed are asked once more, optionally, whether
+--     they can add more.
+--   * Pledges of past months are shown the new way (accepted /
+--     reserved); an unpaid reserve from an old pledge stays owed. That
+--     is a separate one-off script (convert_past_pledges_v1.97.0.js)
+--     with a dry run; this file only adds the column it needs.
+--   * Holding status: both companies hold no other company and are not
+--     held by one ("Neither"), so nothing is entered now; the list of
+--     related companies is the base for group accounting later.
+--
+-- Nothing in the books changes. Safe to run more than once.
+-- ============================================================
+
+
+-- ------------------------------------------------------------
+-- 1. Round 2 — each reserve is asked, and answered
+-- ------------------------------------------------------------
+ALTER TABLE capital_call_fine_settings ADD COLUMN IF NOT EXISTS reserve_confirm_days INTEGER NOT NULL DEFAULT 7;
+ALTER TABLE capital_call_fine_settings ADD COLUMN IF NOT EXISTS add_more_days INTEGER NOT NULL DEFAULT 3;
+COMMENT ON COLUMN capital_call_fine_settings.reserve_confirm_days IS
+    'v1.97.0 — days a member has to confirm, change or drop the reserve round 2 asks of them (no answer = dropped).';
+COMMENT ON COLUMN capital_call_fine_settings.add_more_days IS
+    'v1.97.0 — days to answer the one optional "can you add more?" question when a month is still short after everyone answered.';
+
+ALTER TABLE capital_goals ADD COLUMN IF NOT EXISTS round2_fines_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+COMMENT ON COLUMN capital_goals.round2_fines_enabled IS
+    'v1.97.0 — when TRUE, a confirmed round-2 amount paid after the round-2 deadline is fined with the round-1 grace days and rates. Off by default.';
+
+ALTER TABLE capital_goal_monthly_calls ADD COLUMN IF NOT EXISTS round2_need_goal NUMERIC(20, 4);
+ALTER TABLE capital_goal_monthly_calls ADD COLUMN IF NOT EXISTS round2_confirm_by DATE;
+ALTER TABLE capital_goal_monthly_calls ADD COLUMN IF NOT EXISTS round2_add_more_sent_at TIMESTAMPTZ;
+COMMENT ON COLUMN capital_goal_monthly_calls.round2_need_goal IS
+    'v1.97.0 — what round 2 had to find (this month''s shortfall + any carried forward), in the goal''s currency, when round 2 opened.';
+COMMENT ON COLUMN capital_goal_monthly_calls.round2_confirm_by IS
+    'v1.97.0 — last day to answer the reserve question. NULL = a round 2 from before v1.97.0.';
+
+ALTER TABLE capital_goal_pledges DROP CONSTRAINT IF EXISTS capital_goal_pledges_reserve_status_check;
+ALTER TABLE capital_goal_pledges ADD CONSTRAINT capital_goal_pledges_reserve_status_check
+    CHECK (reserve_status IS NULL OR reserve_status IN ('HELD', 'CALLED', 'RELEASED', 'DROPPED'));
+COMMENT ON COLUMN capital_goal_pledges.reserve_status IS
+    'v1.93.0 / v1.97.0 — HELD (waiting) / CALLED (confirmed in round 2, owed) / RELEASED (not needed) / DROPPED (the member could not give it, or did not answer).';
+
+ALTER TABLE capital_goal_pledges ADD COLUMN IF NOT EXISTS reserve_in_pledge BOOLEAN NOT NULL DEFAULT FALSE;
+COMMENT ON COLUMN capital_goal_pledges.reserve_in_pledge IS
+    'v1.97.0 — a pledge of a month before v1.93.0, converted: the part above the equal share is shown as a reserve called, but stays inside this pledge (pledged_amount is still all that was owed, so nothing paid or owed changes).';
+
+CREATE TABLE IF NOT EXISTS capital_goal_reserve_requests (
+    id                SERIAL PRIMARY KEY,
+    monthly_call_id   INTEGER       NOT NULL REFERENCES capital_goal_monthly_calls(id),
+    user_id           INTEGER       NOT NULL REFERENCES users(id),
+    kind              VARCHAR(10)   NOT NULL CHECK (kind IN ('RESERVE', 'ADD_MORE')),
+    source_pledge_id  INTEGER       REFERENCES capital_goal_pledges(id),
+    currency_id       INTEGER       NOT NULL REFERENCES currencies(id),
+    reserved_amount   NUMERIC(20,4) NOT NULL DEFAULT 0,
+    asked_amount      NUMERIC(20,4) NOT NULL DEFAULT 0,
+    rate_to_goal      NUMERIC(24,10) NOT NULL DEFAULT 1,
+    answer_by         DATE          NOT NULL,
+    status            VARCHAR(12)   NOT NULL DEFAULT 'WAITING'
+                      CHECK (status IN ('WAITING', 'CONFIRMED', 'CHANGED', 'DECLINED', 'NO_ANSWER', 'RELEASED')),
+    confirmed_amount  NUMERIC(20,4),
+    answered_at       TIMESTAMPTZ,
+    note              TEXT,
+    round2_pledge_id  INTEGER       REFERENCES capital_goal_pledges(id),
+    created_at        TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    CONSTRAINT capital_goal_reserve_requests_one UNIQUE (monthly_call_id, user_id, kind),
+    CONSTRAINT capital_goal_reserve_requests_amounts CHECK (asked_amount >= 0 AND reserved_amount >= 0 AND (confirmed_amount IS NULL OR confirmed_amount >= 0))
+);
+CREATE INDEX IF NOT EXISTS idx_cg_reserve_requests_user ON capital_goal_reserve_requests (user_id, status);
+CREATE INDEX IF NOT EXISTS idx_cg_reserve_requests_call ON capital_goal_reserve_requests (monthly_call_id);
+COMMENT ON TABLE capital_goal_reserve_requests IS
+    'v1.97.0 — every round-2 question and its answer, kept for good (statistics): RESERVE = "can you still give your reserve?" (asked_amount = its share of what is short); ADD_MORE = the one optional "can you add more?" when a month is still short. CONFIRMED / CHANGED lock the amount in as owed (round2_pledge_id); DECLINED / NO_ANSWER drop it; RELEASED = no longer needed.';
+
+-- ------------------------------------------------------------
+-- 2. Holding status — related companies (URA return, Sec D Part 1)
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS company_relations (
+    id             SERIAL PRIMARY KEY,
+    relation       VARCHAR(20)   NOT NULL CHECK (relation IN ('HOLDING_COMPANY', 'SUBSIDIARY')),
+    name           VARCHAR(200)  NOT NULL,
+    tin            VARCHAR(20),
+    country        VARCHAR(80)   NOT NULL DEFAULT 'Uganda',
+    address        TEXT,
+    percentage     NUMERIC(7,4)  NOT NULL CHECK (percentage > 0 AND percentage <= 100),
+    from_date      DATE          NOT NULL,
+    to_date        DATE,
+    notes          TEXT,
+    ended_reason   TEXT,
+    created_by     INTEGER       REFERENCES users(id),
+    created_at     TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_by     INTEGER       REFERENCES users(id),
+    updated_at     TIMESTAMPTZ,
+    CONSTRAINT company_relations_dates CHECK (to_date IS NULL OR to_date >= from_date)
+);
+COMMENT ON TABLE company_relations IS
+    'v1.97.0 — companies this company holds shares in (SUBSIDIARY: percentage = what this company holds) or that hold this company (HOLDING_COMPANY: percentage = what they hold), with the dates. The holding status (Neither / Holding / Subsidiary / Both) is worked out from the rows in force on a date, never typed, so it cannot disagree with them. The base for group accounting later (pending-pack item 15).';
+
+-- ============================================================
+-- v1.98.0 — CORRECTIONS (see migration_v1.98.0.sql)
+-- ============================================================
+-- ------------------------------------------------------------
+-- 1. Capital goals — proposed, approved, corrected, cancelled
+-- ------------------------------------------------------------
+ALTER TABLE capital_goals DROP CONSTRAINT IF EXISTS capital_goals_status_check;
+ALTER TABLE capital_goals ADD CONSTRAINT capital_goals_status_check
+    CHECK (status IN ('PROPOSED', 'ACTIVE', 'COMPLETED', 'CANCELLED', 'REJECTED'));
+COMMENT ON COLUMN capital_goals.status IS
+    'PROPOSED (v1.98.0: waiting for a Director, no months and no pledges yet) / ACTIVE (adopted) / COMPLETED / CANCELLED / REJECTED (a Director said no; can be corrected and proposed again).';
+
+ALTER TABLE capital_goals ADD COLUMN IF NOT EXISTS adopted_by INTEGER REFERENCES users(id);
+ALTER TABLE capital_goals ADD COLUMN IF NOT EXISTS adopted_at TIMESTAMPTZ;
+ALTER TABLE capital_goals ADD COLUMN IF NOT EXISTS cancelled_by INTEGER REFERENCES users(id);
+ALTER TABLE capital_goals ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMPTZ;
+ALTER TABLE capital_goals ADD COLUMN IF NOT EXISTS cancel_reason TEXT;
+ALTER TABLE capital_goals ADD COLUMN IF NOT EXISTS entered_by_mistake BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE capital_goals ADD COLUMN IF NOT EXISTS cancelled_with_money BOOLEAN;
+COMMENT ON COLUMN capital_goals.entered_by_mistake IS
+    'v1.98.0 — the goal was a wrong entry (kept as a record, never counted).';
+COMMENT ON COLUMN capital_goals.cancelled_with_money IS
+    'v1.98.0 — TRUE when the goal had collected money before it was cancelled: its contributions, pledges and months are all kept with it. FALSE: nothing had been collected, so it was disconnected. NULL: cancelled before v1.98.0 or not cancelled.';
+
+-- One primary goal per year counts only goals that are really used.
+DROP INDEX IF EXISTS one_primary_capital_goal_per_year;
+CREATE UNIQUE INDEX one_primary_capital_goal_per_year
+    ON capital_goals (fiscal_year)
+    WHERE goal_type = 'PRIMARY' AND status NOT IN ('CANCELLED', 'REJECTED');
+
+CREATE TABLE IF NOT EXISTS capital_goal_changes (
+    id               SERIAL PRIMARY KEY,
+    capital_goal_id  INTEGER      NOT NULL REFERENCES capital_goals(id),
+    kind             VARCHAR(10)  NOT NULL CHECK (kind IN ('ADOPT', 'EDIT', 'CANCEL')),
+    payload          JSONB        NOT NULL DEFAULT '{}'::jsonb,
+    before_values    JSONB,
+    effect           JSONB,
+    reason           TEXT,
+    status           VARCHAR(10)  NOT NULL DEFAULT 'PENDING'
+                     CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED', 'WITHDRAWN')),
+    requested_by     INTEGER      NOT NULL REFERENCES users(id),
+    requested_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    decided_by       INTEGER      REFERENCES users(id),
+    decided_at       TIMESTAMPTZ,
+    decision_note    TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_capital_goal_changes_goal ON capital_goal_changes (capital_goal_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_capital_goal_changes_one_pending
+    ON capital_goal_changes (capital_goal_id) WHERE status = 'PENDING';
+COMMENT ON TABLE capital_goal_changes IS
+    'v1.98.0 — every proposal, edit and cancellation of a capital goal, with what was asked (payload), the values before, what it does (effect), who asked, and the Director who approved or refused it. Kept for good.';
+
+-- Goals cancelled before this update: their open months stop, so the
+-- nightly run no longer opens a second round for them. Pledges, payments
+-- and contributions are not touched.
+UPDATE capital_goal_monthly_calls mc
+SET    status = 'CLOSED'
+FROM   capital_goals g
+WHERE  g.id = mc.capital_goal_id AND g.status = 'CANCELLED' AND mc.status <> 'CLOSED';
+
+-- ------------------------------------------------------------
+-- 2. Documents not in use
+-- ------------------------------------------------------------
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS unused_kind         VARCHAR(12);
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS unused_status       VARCHAR(10);
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS unused_from_status  VARCHAR(30);
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS unused_reason       TEXT;
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS unused_replaced_by  INTEGER REFERENCES documents(id);
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS unused_by           INTEGER REFERENCES users(id);
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS unused_at           TIMESTAMPTZ;
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS unused_decided_by   INTEGER REFERENCES users(id);
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS unused_decided_at   TIMESTAMPTZ;
+ALTER TABLE documents DROP CONSTRAINT IF EXISTS documents_unused_check;
+ALTER TABLE documents ADD CONSTRAINT documents_unused_check CHECK (
+    (unused_status IS NULL AND unused_kind IS NULL)
+    OR (unused_status IN ('PENDING', 'CONFIRMED') AND unused_kind IN ('MISTAKE', 'DUPLICATE', 'REPLACED') AND unused_reason IS NOT NULL));
+CREATE INDEX IF NOT EXISTS idx_documents_unused ON documents (unused_status) WHERE unused_status IS NOT NULL;
+COMMENT ON COLUMN documents.unused_status IS
+    'v1.98.0 — NULL: a normal document. PENDING: asked to be marked as not in use, waiting for a Director (signed or approved documents). CONFIRMED: not in use — kept in its own section, stamped, never offered for signing.';
+
+-- ============================================================
+-- v1.98.1 — LATE FINES ON CAPITAL GOALS CAN BE SWITCHED OFF
+-- (for the whole company, or on one goal)
+-- ============================================================
+ALTER TABLE capital_call_fine_settings ADD COLUMN IF NOT EXISTS fines_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+COMMENT ON COLUMN capital_call_fine_settings.fines_enabled IS
+    'v1.98.1 — FALSE: no late fine on any capital goal, whatever each goal says.';
+
+ALTER TABLE capital_goals ADD COLUMN IF NOT EXISTS fines_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+COMMENT ON COLUMN capital_goals.fines_enabled IS
+    'v1.98.1 — FALSE: no late fine on this goal, in round 1 or round 2. Payments after the deadline are still marked late.';
+
+-- ============================================================
+-- v1.98.2 — DOCUMENTATION OF PROJECTS, CAPITAL GOALS AND INVESTMENTS
+-- ============================================================
+CREATE TABLE IF NOT EXISTS lifecycle_reports (
+    id                SERIAL PRIMARY KEY,
+    record_kind       VARCHAR(20)  NOT NULL CHECK (record_kind IN ('PROJECT', 'CAPITAL_GOAL', 'INVESTMENT', 'MMF')),
+    record_id         INTEGER      NOT NULL,
+    stage             VARCHAR(10)  NOT NULL CHECK (stage IN ('COPY', 'FINAL')),
+    document_id       INTEGER      NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    status_then       VARCHAR(30)  NOT NULL,
+    ended_on          DATE,
+    fingerprint       VARCHAR(64)  NOT NULL,
+    note              TEXT,
+    prepared_by       INTEGER REFERENCES users(id),
+    prepared_at       TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    superseded_at     TIMESTAMPTZ,
+    superseded_reason TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_lifecycle_reports_final ON lifecycle_reports (record_kind, record_id)
+    WHERE stage = 'FINAL' AND superseded_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_lifecycle_reports_record ON lifecycle_reports (record_kind, record_id, id DESC);
+COMMENT ON TABLE lifecycle_reports IS
+    'v1.98.2 — documentation of a project, capital goal, investment or money market fund kept in Documents. The content is the snapshot in documents.template_data; fingerprint tells whether a figure changed since.';
+
+DO $$
+DECLARE
+    all_types TEXT := $t$'MEETING_MINUTES','MEETING_AGENDA','INVESTMENT_PROPOSAL',
+        'FINANCIAL_REPORT_GENERAL','FINANCIAL_REPORT_INDIVIDUAL','RECEIPT','RESOLUTION','CONTRACT',
+        'LOAN_AGREEMENT','GRANT_AGREEMENT','AUDITOR_FEEDBACK','AUDIT_REPORT','OTHER','SHARE_CERTIFICATE',
+        'NOTICE_OF_MEETING','PROXY_FORM','ATTENDANCE_REGISTER','WRITTEN_RESOLUTION','CERTIFIED_RESOLUTION',
+        'BOND_CERTIFICATE','PROJECT_PROPOSAL','PROJECT_REPORT','REQUISITION_FORM','ESIGN_CONSENT','LIFECYCLE_REPORT'$t$;
+    r RECORD;
+BEGIN
+    FOR r IN
+        SELECT c.conrelid::regclass::text AS tbl, c.conname,
+               CASE WHEN c.conrelid = 'document_templates'::regclass THEN 'template_type' ELSE 'document_type' END AS col
+        FROM   pg_constraint c
+        WHERE  c.contype = 'c'
+        AND    c.conrelid IN ('documents'::regclass, 'document_templates'::regclass,
+                              'signature_requirements'::regclass, 'document_stamp_requirements'::regclass)
+        AND    pg_get_constraintdef(c.oid) LIKE '%MEETING_MINUTES%'
+        AND    pg_get_constraintdef(c.oid) NOT LIKE '%LIFECYCLE_REPORT%'
+    LOOP
+        EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I', r.tbl, r.conname);
+        EXECUTE format('ALTER TABLE %s ADD CONSTRAINT %I CHECK (%I IN (%s))', r.tbl, r.conname, r.col, all_types);
+    END LOOP;
+END $$;
+
+-- ============================================================
+-- v1.99.0 — STATISTICS, THE YEARLY BUDGET, FIGURES TO LOOK AT
+-- ============================================================
+-- 1. THE YEARLY BUDGET ----------------------------------------
+CREATE TABLE IF NOT EXISTS budgets (
+    id            SERIAL PRIMARY KEY,
+    reference_id  INTEGER NOT NULL REFERENCES references_registry(id),
+    end_year      INTEGER NOT NULL UNIQUE,
+    label         VARCHAR(20) NOT NULL,
+    start_date    DATE NOT NULL,
+    end_date      DATE NOT NULL,
+    currency_id   INTEGER NOT NULL REFERENCES currencies(id),
+    created_by    INTEGER REFERENCES users(id),
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS budget_versions (
+    id            SERIAL PRIMARY KEY,
+    budget_id     INTEGER NOT NULL REFERENCES budgets(id) ON DELETE CASCADE,
+    version_no    INTEGER NOT NULL,
+    status        VARCHAR(12) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'WAITING', 'APPROVED', 'REFUSED', 'REPLACED')),
+    reason        TEXT,
+    prepared_by   INTEGER NOT NULL REFERENCES users(id),
+    prepared_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    submitted_at  TIMESTAMPTZ,
+    decided_by    INTEGER REFERENCES users(id),
+    decided_at    TIMESTAMPTZ,
+    decision_note TEXT,
+    UNIQUE (budget_id, version_no),
+    CONSTRAINT budget_not_own_approval CHECK (status <> 'APPROVED' OR decided_by <> prepared_by)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_budget_open ON budget_versions (budget_id) WHERE status IN ('DRAFT', 'WAITING', 'REFUSED');
+CREATE UNIQUE INDEX IF NOT EXISTS uq_budget_in_force ON budget_versions (budget_id) WHERE status = 'APPROVED';
+CREATE TABLE IF NOT EXISTS budget_lines (
+    id            SERIAL PRIMARY KEY,
+    version_id    INTEGER NOT NULL REFERENCES budget_versions(id) ON DELETE CASCADE,
+    nature        VARCHAR(8) NOT NULL CHECK (nature IN ('INCOME', 'EXPENSE')),
+    category_id   INTEGER REFERENCES categories(id),
+    gl_code       VARCHAR(20),
+    amounts       NUMERIC(20,2)[] NOT NULL,
+    note          TEXT,
+    CONSTRAINT budget_line_one_kind CHECK ((category_id IS NULL) <> (gl_code IS NULL)),
+    CONSTRAINT budget_line_twelve_months CHECK (array_length(amounts, 1) = 12)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_budget_line ON budget_lines (version_id, nature, COALESCE(category_id, 0), COALESCE(gl_code, ''));
+COMMENT ON TABLE budget_versions IS
+    'v1.99.0 — the Treasurer prepares, one Director (never the preparer) approves. A later change is a new version; the earlier one becomes REPLACED and stays. The first approved version is the original budget.';
+
+-- 2. THE LIMITS -----------------------------------------------
+CREATE TABLE IF NOT EXISTS statistics_rules (
+    rule_key      VARCHAR(40) PRIMARY KEY,
+    level         VARCHAR(8) NOT NULL CHECK (level IN ('CRITICAL', 'WARNING', 'INFO')),
+    limit_value   NUMERIC(14,4),
+    min_amount    NUMERIC(20,2),
+    is_on         BOOLEAN NOT NULL DEFAULT TRUE,
+    updated_by    INTEGER REFERENCES users(id),
+    updated_at    TIMESTAMPTZ,
+    update_reason TEXT
+);
+INSERT INTO statistics_rules (rule_key, level, limit_value, min_amount) VALUES
+    ('HOLDING_SHARE',    'WARNING',  40,  NULL),
+    ('TRANSFER_RATE',    'WARNING',  2,   NULL),
+    ('COST_OVER_BUDGET', 'WARNING',  1.5, 100000),
+    ('LATE_IN_A_ROW',    'WARNING',  3,   NULL),
+    ('REQUEST_WAITING',  'WARNING',  7,   NULL),
+    ('HIGH_COST_MONTH',  'INFO',     1.5, 100000),
+    ('OWN_APPROVAL',     'CRITICAL', NULL, NULL),
+    ('BOOKS_DISAGREE',   'CRITICAL', NULL, NULL),
+    ('OLD_COMPARISON',   'INFO',     120, NULL)
+ON CONFLICT (rule_key) DO NOTHING;
+
+-- 3. WHAT WAS RAISED ------------------------------------------
+CREATE TABLE IF NOT EXISTS statistics_flags (
+    id               SERIAL PRIMARY KEY,
+    rule_key         VARCHAR(40) NOT NULL REFERENCES statistics_rules(rule_key),
+    subject_key      VARCHAR(80) NOT NULL,
+    level            VARCHAR(8) NOT NULL CHECK (level IN ('CRITICAL', 'WARNING', 'INFO')),
+    audience         VARCHAR(8) NOT NULL DEFAULT 'EVERYONE' CHECK (audience IN ('EVERYONE', 'OFFICERS')),
+    title            TEXT NOT NULL,
+    body             TEXT NOT NULL,
+    link             TEXT,
+    figure           NUMERIC(20,4),
+    about_users      INTEGER[] NOT NULL DEFAULT '{}',
+    first_seen       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_seen        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    closed_at        TIMESTAMPTZ,
+    checked_by       INTEGER REFERENCES users(id),
+    checked_at       TIMESTAMPTZ,
+    check_note       TEXT,
+    confirmed_by     INTEGER REFERENCES users(id),
+    confirmed_at     TIMESTAMPTZ,
+    confirmed_reason TEXT,
+    confirmed_figure NUMERIC(20,4),
+    told_at          TIMESTAMPTZ,
+    summary_at       TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_statistics_flag_open ON statistics_flags (rule_key, subject_key) WHERE closed_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_statistics_flags_seen ON statistics_flags (closed_at, last_seen DESC);
+COMMENT ON TABLE statistics_flags IS
+    'v1.99.0 — one problem, one flag. It updates itself every night and closes when the problem is gone. confirmed_* : a holding above the limit that a Director or the Treasurer found right (it is then information only).';
+
+-- 4. DO THE FIGURES AGREE? ------------------------------------
+CREATE TABLE IF NOT EXISTS statistics_checks (
+    check_key   VARCHAR(40) NOT NULL,
+    run_on      DATE NOT NULL,
+    label       TEXT NOT NULL,
+    ok          BOOLEAN NOT NULL,
+    kept        NUMERIC(24,4),
+    worked_out  NUMERIC(24,4),
+    detail      TEXT,
+    ran_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (check_key, run_on)
+);
+
+-- 5. WHAT TO COMPARE WITH -------------------------------------
+CREATE TABLE IF NOT EXISTS statistics_benchmarks (
+    id          SERIAL PRIMARY KEY,
+    kind        VARCHAR(12) NOT NULL CHECK (kind IN ('TBILL', 'PRICES')),
+    annual_pct  NUMERIC(8,4) NOT NULL CHECK (annual_pct > -100 AND annual_pct < 1000),
+    tax_pct     NUMERIC(6,3) NOT NULL DEFAULT 0 CHECK (tax_pct >= 0 AND tax_pct < 100),
+    as_at       DATE NOT NULL,
+    source      TEXT NOT NULL,
+    set_by      INTEGER REFERENCES users(id),
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (kind, as_at)
+);
+INSERT INTO statistics_benchmarks (kind, annual_pct, tax_pct, as_at, source) VALUES
+    ('TBILL',  14.70, 20, '2026-12-16', 'Bank of Uganda, treasury bill auction of 16 December 2026'),
+    ('PRICES', 7.20,  0,  '2026-11-30', 'Uganda Bureau of Statistics, yearly price growth, November 2026')
+ON CONFLICT (kind, as_at) DO NOTHING;
+
+-- 6. MONTH ENDS AS WORKED OUT ---------------------------------
+CREATE TABLE IF NOT EXISTS statistics_months (
+    figure_key   VARCHAR(40) NOT NULL,
+    month_end    DATE NOT NULL,
+    formula      SMALLINT NOT NULL DEFAULT 1,
+    value_ugx    NUMERIC(24,4),
+    value_eur    NUMERIC(24,4),
+    parts        JSONB,
+    worked_out_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (figure_key, month_end, formula)
+);
+
+-- ============================================================
+-- v1.100.0 — THE REST OF THE STATISTICS (see migration_v1.100.0.sql)
+-- ============================================================
+
+-- 1. LEGAL DEADLINES THE COMPANY ENTERS -----------------------
+CREATE TABLE IF NOT EXISTS legal_deadlines (
+    id              SERIAL PRIMARY KEY,
+    reference_id    INTEGER NOT NULL REFERENCES references_registry(id),
+    title           VARCHAR(160) NOT NULL,
+    authority       VARCHAR(80) NOT NULL,
+    due_date        DATE NOT NULL,
+    repeats_months  SMALLINT CHECK (repeats_months BETWEEN 1 AND 120),
+    note            TEXT,
+    status          VARCHAR(10) NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'DONE', 'REMOVED')),
+    done_on         DATE,
+    done_reference  VARCHAR(120),
+    done_by         INTEGER REFERENCES users(id),
+    done_at         TIMESTAMPTZ,
+    previous_id     INTEGER REFERENCES legal_deadlines(id),
+    removed_by      INTEGER REFERENCES users(id),
+    removed_reason  TEXT,
+    reminded_days   SMALLINT,
+    created_by      INTEGER REFERENCES users(id),
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT legal_deadline_done CHECK (status <> 'DONE' OR done_on IS NOT NULL),
+    CONSTRAINT legal_deadline_removed CHECK (status <> 'REMOVED' OR removed_reason IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS legal_deadlines_open ON legal_deadlines (due_date) WHERE status = 'OPEN';
+CREATE UNIQUE INDEX IF NOT EXISTS legal_deadlines_next ON legal_deadlines (previous_id) WHERE previous_id IS NOT NULL;
+
+-- 2. SYSTEM USE, TOTALS ONLY ----------------------------------
+CREATE TABLE IF NOT EXISTS usage_keys (
+    month  CHAR(7) PRIMARY KEY,
+    salt   TEXT NOT NULL            -- deleted when the month is over
+);
+CREATE TABLE IF NOT EXISTS usage_seen (
+    month  CHAR(7) NOT NULL,
+    part   VARCHAR(20) NOT NULL,
+    person TEXT NOT NULL,           -- a code, not a name; deleted with the key
+    PRIMARY KEY (month, part, person)
+);
+CREATE TABLE IF NOT EXISTS usage_months (
+    month   CHAR(7) NOT NULL,
+    part    VARCHAR(20) NOT NULL,
+    people  INTEGER NOT NULL,
+    PRIMARY KEY (month, part)
+);
+CREATE TABLE IF NOT EXISTS usage_tasks (
+    month     CHAR(7) NOT NULL,
+    task      VARCHAR(20) NOT NULL,
+    started   INTEGER NOT NULL DEFAULT 0,
+    finished  INTEGER NOT NULL DEFAULT 0,
+    times     INTEGER[] NOT NULL DEFAULT '{}',  -- how many finished within each length of time
+    PRIMARY KEY (month, task)
+);
+
+-- 3. SYSTEM HEALTH --------------------------------------------
+CREATE TABLE IF NOT EXISTS system_days (
+    day             DATE PRIMARY KEY,
+    requests        INTEGER NOT NULL DEFAULT 0,
+    errors          INTEGER NOT NULL DEFAULT 0,
+    speeds          INTEGER[] NOT NULL DEFAULT '{}', -- how many answers within each length of time
+    emails_sent     INTEGER NOT NULL DEFAULT 0,
+    emails_failed   INTEGER NOT NULL DEFAULT 0,
+    signins_blocked INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS system_heartbeat (
+    id          SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    first_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS system_downtime (
+    id       SERIAL PRIMARY KEY,
+    from_at  TIMESTAMPTZ NOT NULL,
+    to_at    TIMESTAMPTZ NOT NULL,
+    CHECK (to_at > from_at)
+);
+CREATE TABLE IF NOT EXISTS system_sizes (
+    day             DATE PRIMARY KEY,
+    database_bytes  BIGINT NOT NULL,
+    document_bytes  BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS system_backup_notes (
+    id           SERIAL PRIMARY KEY,
+    kind         VARCHAR(12) NOT NULL CHECK (kind IN ('SEEN', 'RESTORED')),
+    happened_on  DATE NOT NULL,
+    note         TEXT NOT NULL,
+    recorded_by  INTEGER REFERENCES users(id),
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 4. ONE MORE LIMIT -------------------------------------------
+INSERT INTO statistics_rules (rule_key, level, limit_value, min_amount) VALUES
+    ('BACKUP_UNTESTED', 'INFO', 90, NULL)
+ON CONFLICT (rule_key) DO NOTHING;
+
+-- ============================================================
+-- END OF SCHEMA — v1.100.0
 -- ============================================================

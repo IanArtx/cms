@@ -27,7 +27,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { usersAPI } from '../../api/endpoints';
+import { visualManualAPI, usersAPI } from '../../api/endpoints';
 import { useAuth } from '../../contexts/AuthContext';
 import { useBranding } from '../../contexts/BrandingContext';
 import { useLayout } from '../../components/layout/LayoutContext';
@@ -246,6 +246,20 @@ const AboutPage = () => {
     const [query, setQuery] = useState('');
     const [wantQuery, setWantQuery] = useState('');
     const [downloadOpen, setDownloadOpen] = useState(false);
+    // v1.100.0 — the manual with pictures (one PDF for everyone, made from an invented company)
+    const [pictures, setPictures] = useState(null);
+    const [picturesState, setPicturesState] = useState(null); // 'busy' | an error text
+    useEffect(() => { if (downloadOpen && !pictures) visualManualAPI.about().then(r => setPictures(r.data.data)).catch(() => {}); }, [downloadOpen, pictures]);
+    const downloadPictures = async () => {
+        setPicturesState('busy');
+        try {
+            const r = await visualManualAPI.file();
+            const url = URL.createObjectURL(r.data);
+            const a = document.createElement('a'); a.href = url; a.download = `CMS_visual_manual_v${pictures.version}.pdf`; document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 60000);
+            setPicturesState(null); setDownloadOpen(false);
+        } catch (e) { setPicturesState('The download did not work. Please try again.'); }
+    };
 
     useEffect(() => {
         usersAPI.getShareholding().then(res => setShareholding(res.data.data || [])).catch(() => {});
@@ -611,6 +625,13 @@ const AboutPage = () => {
                                 <p className="text-sm font-bold text-gray-900">Complete manual (all roles)</p>
                                 <p className="text-xs text-gray-500 mt-0.5">Every page in the system ({MODULES.length} pages) and {GENERAL_CHAPTERS.length} general chapters — for training or for the office file.</p>
                             </button>
+                            {pictures && (
+                                <button type="button" onClick={downloadPictures} disabled={picturesState === 'busy'} className="w-full text-left rounded-xl border-2 border-gray-200 hover:border-primary-500 p-4">
+                                    <p className="text-sm font-bold text-gray-900">{picturesState === 'busy' ? 'Downloading…' : 'With pictures (whole system)'}</p>
+                                    <p className="text-xs text-gray-500 mt-0.5">Every page with its parts marked, on a computer and on a phone. {pictures.pages} pages, {(pictures.bytes / 1e6).toFixed(0)} MB, version {pictures.version}. The company in it is invented.</p>
+                                </button>
+                            )}
+                            {picturesState && picturesState !== 'busy' && <p role="alert" className="text-sm text-red-600">{picturesState}</p>}
                         </div>
                     </div>
                 </div>

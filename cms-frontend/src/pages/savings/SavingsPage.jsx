@@ -23,6 +23,7 @@ import { PlusIcon, CheckIcon, XMarkIcon, Cog6ToothIcon, ArrowDownTrayIcon } from
 import { txFromRow, transactionTemplate, printDocument } from '../../utils/exportUtils';
 import DocumentPreviewModal from '../../components/common/DocumentPreviewModal';
 import { useTabParam } from '../../hooks/useTabParam'; // v1.71.0 — tab kept in the address
+import MemberLedger from '../../components/ledger/MemberLedger'; // v1.98.0
 
 // ============================================================
 // RECORD DEPOSIT MODAL (Treasurer/Assistant Treasurer)
@@ -1401,6 +1402,11 @@ const SavingsPage = () => {
                     className={`tab ${activeTab === 'mine' ? 'tab-active' : ''}`}>
                     My Savings
                 </button>
+                {/* v1.98.0 — every movement, with a running balance */}
+                <button onClick={() => setActiveTab('ledger')}
+                    className={`tab ${activeTab === 'ledger' ? 'tab-active' : ''}`}>
+                    Ledger
+                </button>
                 {canApprove && (
                     <button onClick={() => setActiveTab('approvals')}
                         className={`tab ${activeTab === 'approvals' ? 'tab-active' : ''}`}>
@@ -1496,6 +1502,8 @@ const SavingsPage = () => {
                     />
                 </>
             )}
+
+            {activeTab === 'ledger' && <MemberLedger api={savingsAPI} fund="savings" />}
 
             {activeTab === 'approvals' && canApprove && (
                 <>

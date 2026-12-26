@@ -70,6 +70,7 @@ const setInvestment = asyncHandler(async (req, res) => {
             WHERE g.id = $1 FOR UPDATE OF g`, [goalId]);
         if (!g.rows.length) throw createError.notFound('Capital goal not found');
         if (g.rows[0].status === 'CANCELLED') throw createError.badRequest('This goal is cancelled.');
+        if (['PROPOSED', 'REJECTED'].includes(g.rows[0].status)) throw createError.badRequest('A Director must approve this goal first.');
         return insights.attachInvestment(client, {
             goal: g.rows[0], investmentId: investment_id || null, newInvestment: new_investment || null,
             user: req.user, ipAddress: req.ip,

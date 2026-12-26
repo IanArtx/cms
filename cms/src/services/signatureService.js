@@ -130,6 +130,8 @@ const signSlot = async (client, { targetType, targetId, userId }) => {
     await require('./personalAccessService').assertActionAllowed(userId,
         targetType === 'CERTIFICATE_ROUND' ? 'SIGN_CERTIFICATES' : 'SIGN_DOCUMENTS',
         targetType === 'CERTIFICATE_ROUND' ? 'sign share certificates' : 'sign documents');
+    // v1.95.0 — nobody signs without a valid consent to electronic signatures
+    await require('./esignConsentService').assertConsent(client, userId);
     const userResult = await client.query(
         'SELECT signature_path, first_name, last_name FROM users WHERE id = $1',
         [userId]
@@ -378,12 +380,14 @@ const getMyPendingSignatures = async (userId) => {
     // holding any role at all), so role-based lookups below use a
     // guaranteed-empty-safe array rather than short-circuiting.
     const docRoleRows = roleIds.length > 0 ? (await query(`
-        SELECT d.id AS target_id, d.title, d.document_type, rr.reference_code, r.name AS role_name
+        SELECT d.id AS target_id, d.title, d.document_type, rr.reference_code, r.name AS role_name,
+               l.id AS report_id, l.record_kind, l.record_id
         FROM   document_signatures ds
         JOIN   documents d             ON d.id = ds.target_id AND ds.target_type = 'DOCUMENT'
         JOIN   roles r                 ON r.id = ds.required_role_id
         JOIN   references_registry rr  ON rr.id = d.reference_id
-        WHERE  ds.status = 'PENDING' AND ds.required_role_id = ANY($1::int[])
+        LEFT JOIN lifecycle_reports l  ON l.document_id = d.id
+        WHERE  ds.status = 'PENDING' AND ds.required_role_id = ANY($1::int[]) AND d.status NOT IN ('SUPERSEDED', 'DELETED')
         ORDER  BY d.title
     `, [roleIds])).rows : [];
 
@@ -393,7 +397,7 @@ const getMyPendingSignatures = async (userId) => {
         FROM   document_signatures ds
         JOIN   documents d             ON d.id = ds.target_id AND ds.target_type = 'DOCUMENT'
         JOIN   references_registry rr  ON rr.id = d.reference_id
-        WHERE  ds.status = 'PENDING' AND ds.required_user_id = $1
+        WHERE  ds.status = 'PENDING' AND ds.required_user_id = $1 AND d.status NOT IN ('SUPERSEDED', 'DELETED')
         ORDER  BY d.title
     `, [userId])).rows;
 
@@ -412,8 +416,10 @@ const getMyPendingSignatures = async (userId) => {
         target_type:     'DOCUMENT',
         target_id:       row.target_id,
         title:           row.title,
-        subtitle:        row.document_type.replace(/_/g, ' '),
+        subtitle:        row.report_id ? 'Final documentation' : row.document_type.replace(/_/g, ' '),
         reference_code:  row.reference_code,
+        // v1.98.3 — a final documentation can be read before signing
+        lifecycle:       row.report_id ? { kind: row.record_kind.toLowerCase().replace(/_/g, '-'), id: row.record_id, report_id: row.report_id } : null,
     }));
 
     const rounds = dedupeByTarget(certRows.rows, row => ({

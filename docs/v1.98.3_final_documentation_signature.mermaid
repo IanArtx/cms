@@ -1,0 +1,15 @@
+%% v1.98.3 — a Director signs the final documentation
+flowchart TD
+    E["Project, goal, investment or fund ends"] --> F[Final documentation filed by the system]
+    F --> D["Every Director is told<br/>To do and Documents › Pending My Signature"]
+    D --> R[A Director reads it]
+    R --> S[Sign]
+    S --> C{"Still in force and<br/>every figure the same?"}
+    C -- yes --> Y["Signed: name, signature and date<br/>printed on the document"]
+    C -- no --> N["Refused: a new final one<br/>is filed first, with a reason"]
+    N --> F
+    D -- "not signed after two days" --> M["One reminder each Monday"]
+    M --> D
+    Y --> O{Opened again or corrected later?}
+    O -- yes --> A["Put aside with its signature;<br/>the new final one is signed again"]
+    A --> F

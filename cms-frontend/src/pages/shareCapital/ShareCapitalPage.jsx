@@ -269,7 +269,7 @@ const RegisteredValuesCard = ({ canEdit, onSaved }) => {
                         <input type="text" className="input" value={notes} onChange={e => setNotes(e.target.value)} placeholder="e.g. From the certificate of incorporation / URSB form" />
                     </div>
                     <div className="flex gap-3">
-                        <button onClick={save} disabled={busy} className="btn-primary">{busy ? 'Saving...' : 'Save registered values'}</button>
+                        <button data-review-submit onClick={save} disabled={busy} className="btn-primary">{busy ? 'Saving...' : 'Save registered values'}</button>
                         <button onClick={() => setEditing(false)} className="btn-secondary">Cancel</button>
                     </div>
                 </div>
@@ -1015,7 +1015,7 @@ const AllotmentsTab = ({ canFile, onReload }) => {
                         <input type="date" className="input w-40" value={filing.filed_at} onChange={e => setFiling(p => ({ ...p, filed_at: e.target.value }))} />
                         <input type="text" className="input w-48" placeholder="URSB reference" value={filing.return_reference}
                             onChange={e => setFiling(p => ({ ...p, return_reference: e.target.value }))} />
-                        <button onClick={fileSelected} disabled={busy} className="btn-primary text-sm">Mark {ids.length} filed</button>
+                        <button data-review-submit onClick={fileSelected} disabled={busy} className="btn-primary text-sm">Mark {ids.length} filed</button>
                     </div>
                 )}
             </div>

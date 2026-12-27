@@ -49,6 +49,8 @@ const verifyEmailConnection = async () => {
 const count = (what) => { try { require('../services/systemHealthService').count(what); } catch { /* never stops an email */ } };
 
 const sendEmail = async ({ to, subject, html, text, attachments = [] }) => {
+    // v1.102.0 — a copy of the system made from a backup sends no email
+    if (await require('../services/systemCopyService').quiet()) return { success: false, error: 'This is a copy made from a backup. It sends no email.' };
     // Lazily required to avoid a require-cycle at module load time
     // (emailTemplates.js only needs the database, so this direction is safe).
     const { getBranding } = require('../services/emailTemplates');

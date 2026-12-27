@@ -121,7 +121,7 @@ export const TourProvider = ({ children }) => {
         steps.push({ target: 'title', title: 'Every page', text: 'Each page starts with this band: its name, a line on what it is for and, on the right, its main buttons. Most pages have a row of tabs underneath.' });
         steps.push({
             title: 'You are ready',
-            text: 'On any page, the (?) button or your picture › Tour this page explains that page\'s tabs and buttons. The full user manual — where to find everything and step-by-step instructions — is under Office › About, and can be downloaded as a PDF.',
+            text: 'On any page, the (?) button or your picture › Tour this page explains that page\'s tabs and buttons. The full user manual — where to find everything and step-by-step instructions — is under System › About, and can be downloaded as a PDF.',
         });
         return { id: 'main', title: 'Guided tour', steps };
     }, [branding?.company_name, user?.first_name, visibleItems, quickActions, isAuditor]);
@@ -145,7 +145,7 @@ export const TourProvider = ({ children }) => {
         const steps = [
             { title: pt.title, text: `${pt.summary || ''} Here is what is on this page.`.trim() },
             ...pt.steps.map(s => ({ ...s, title: s.title || s.tab || s.button || pt.title })),
-            { title: 'More detail', text: `Step-by-step instructions for ${pt.module.title} are in the user manual: Office › About › User manual, or the (?) button › Manual for this page.` },
+            { title: 'More detail', text: `Step-by-step instructions for ${pt.module.title} are in the user manual: System › About › User manual, or the (?) button › Manual for this page.` },
         ];
         setTour({ id: pt.id, title: `Tour: ${pt.title}`, steps, auto: false });
         return true;

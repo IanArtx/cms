@@ -17,7 +17,7 @@ import { MODULES, MODULE_GROUPS } from './manualModules';
 
 export { GENERAL_CHAPTERS, ROLES, PERMISSION_NOTE, MODULES, MODULE_GROUPS };
 
-export const MANUAL_EDITION = '1.101.0';
+export const MANUAL_EDITION = '1.102.1';
 
 // ------------------------------------------------------------
 // "I want to …" — the quick map (Part 4). `page` is a module id.
@@ -29,7 +29,10 @@ const WANTS = [
     { want: 'See my own payments in figures', where: 'Menu › Statistics › My figures', page: 'statistics' },
     { want: 'See where the company\'s cash went', where: 'Menu › Statistics › Money and FX', page: 'statistics' },
     { want: 'See what must be filed next, or mark it as done', where: 'Menu › Statistics › Legal deadlines', page: 'statistics' },
-    { want: 'Read this manual with pictures', where: 'Office › About & manual › Download manual › With pictures', page: 'about' },
+    { want: 'Find out why two figures differ', where: 'Statistics › System health › the check › Find the cause', page: 'statistics' },
+    { want: 'Make a backup now, or see where the last one is', where: 'System › Backups', page: 'backups' },
+    { want: 'Prove that I still know the backup password', where: 'System › Backups › Password', page: 'backups' },
+    { want: 'Read this manual with pictures', where: 'System › About & manual › Download manual › With pictures', page: 'about' },
     { want: 'Compare the costs with the budget', where: 'Money › Budget', page: 'budget' },
     { want: 'See the company\'s balances', where: 'Top bar › Balances, or Money › Accounts', page: 'accounts' },
     { want: 'Record a shareholder\'s capital contribution', where: 'Money › Transactions › Record › Record Contribution (or + New)', page: 'transactions' },
@@ -68,17 +71,17 @@ const WANTS = [
     { want: 'Make a document from a template', where: 'Office › Documents › Generate', page: 'documents' },
     { want: 'Sign documents waiting for me', where: 'Office › Documents › Pending My Signature', page: 'documents' },
     { want: 'Claim back money I spent', where: 'Office › Service fees › Request Reimbursement', page: 'service-fees' },
-    { want: 'Approve a new member / give a role', where: 'Office › Members › Role Requests / Manage Roles', page: 'members' },
-    { want: 'Invite a new member', where: 'Office › Members › Invitations', page: 'members' },
-    { want: 'Download the register of members', where: 'Office › Members › Register', page: 'members' },
-    { want: 'Refuse an account I don\'t recognise', where: 'Office › Members › Access Requests › Decline', page: 'members' },
-    { want: 'Decide what a role may do', where: 'Office › Settings › Roles', page: 'settings' },
+    { want: 'Approve a new member / give a role', where: 'System › Members › Role Requests / Manage Roles', page: 'members' },
+    { want: 'Invite a new member', where: 'System › Members › Invitations', page: 'members' },
+    { want: 'Download the register of members', where: 'System › Members › Register', page: 'members' },
+    { want: 'Refuse an account I don\'t recognise', where: 'System › Members › Access Requests › Decline', page: 'members' },
+    { want: 'Decide what a role may do', where: 'System › Settings › Roles', page: 'settings' },
     { want: 'Change my password, email or switch on 2FA', where: 'Your picture › My profile › Password & Email / Security', page: 'profile' },
     { want: 'Draw or redraw my signature', where: 'Your picture › My profile › Signature', page: 'profile' },
     { want: 'Go back to a form I did not finish', where: 'Your picture › Unfinished forms', page: 'drafts' },
     { want: 'Print my statement', where: 'My portfolio › Print / Save as PDF', page: 'my-portfolio' },
     { want: 'Take the guided tour again', where: 'Your picture › Take the guided tour, or the (?) button', page: 'about' },
-    { want: 'Download this manual', where: 'Office › About › Download manual', page: 'about' },
+    { want: 'Download this manual', where: 'System › About › Download manual', page: 'about' },
 ];
 
 const navById = new Map(NAV_ITEMS.map(i => [i.id, i]));

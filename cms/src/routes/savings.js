@@ -20,6 +20,9 @@ router.use(blockFinanceRestricted);
 // Treasurer, Directors and Admin
 router.get('/ledger/me', ledger.savingsMine);
 router.get('/ledger', requireRoles(ledger.LEDGER_ROLES), ledger.savingsAll);
+// v1.102.1 — an earlier deposit without a member, or reversed without the balance
+router.post('/ledger/deposits/:id/member', requireRoles(['Admin', 'Treasurer']), validators.idParam('id'), body('user_id').isInt({ min: 1 }).withMessage('Choose the member.').toInt(), validateRequest, ledger.savingsTie);
+router.post('/ledger/deposits/:id/settle', requireRoles(['Admin', 'Treasurer']), validators.idParam('id'), validateRequest, ledger.savingsSettle);
 router.get('/ledger/members/:userId', requireRoles(ledger.LEDGER_ROLES), validators.idParam('userId'), validateRequest, ledger.savingsOne);
 
 // ------------------------------------------------------------

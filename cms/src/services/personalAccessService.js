@@ -58,6 +58,7 @@ const ACTIONS = [
     { code: 'APPROVE_CAPITAL_GOALS', group: 'Approvals', label: 'Approve capital goals, their changes and cancellations', money: false }, // v1.98.0
     { code: 'PARDON_PLEDGES', group: 'Approvals', label: 'Pardon pledges and waive their fines (capital calls)', money: false }, // v1.90.0
     { code: 'PARDON_FINES', group: 'Approvals', label: 'Pardon fines', money: false }, // v1.93.0
+    { code: 'APPROVE_BACKUP_PLACES', group: 'Approvals', label: 'Approve where the backups go', money: false }, // v1.102.0
     { code: 'ADOPT_LAWS', group: 'Approvals', label: 'Approve a new version of an Act (Laws)', money: false }, // v1.94.0
     { code: 'APPROVE_PAYMENT_ACKS', group: 'Approvals', label: 'Approve payment acknowledgements', money: true },
     { code: 'APPROVE_REVERSALS', group: 'Approvals', label: 'Approve reversal requests', money: false },
@@ -100,6 +101,7 @@ const AREAS = [
     { code: 'documents', label: 'Documents', api: ['/api/documents'] },
     { code: 'service-fees', label: 'Service fees', api: ['/api/service-fees'] },
     { code: 'members', label: 'Members (other people’s details, roles, access)', api: ['/api/users', '/api/member-register', '/api/access'] },
+    { code: 'backups', label: 'Backups', api: ['/api/backups'] }, // v1.102.0
     { code: 'settings', label: 'Settings', api: ['/api/settings', '/api/email-settings'] },
 ];
 const AREA_BY_CODE = new Map(AREAS.map(a => [a.code, a]));

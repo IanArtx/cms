@@ -584,7 +584,7 @@ const AboutPage = () => {
             {/* ================= ROLES ================= */}
             {activeSection === 'roles' && (
                 <Section title="Roles — who does what" icon={UserGroupIcon}>
-                    <p className="text-sm text-gray-500 mb-1">Roles are requested when registering and given by an Admin (Office › Members). A person can hold several roles.</p>
+                    <p className="text-sm text-gray-500 mb-1">Roles are requested when registering and given by an Admin (System › Members). A person can hold several roles.</p>
                     <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3 mb-4">{PERMISSION_NOTE}</p>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         {ROLES.map(r => {

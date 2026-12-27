@@ -88,7 +88,7 @@ export const GENERAL_CHAPTERS = [
                 heading: 'Wait for your role',
                 text: [
                     'Until an Admin gives you at least one role you see the "Waiting for approval" screen, which shows the role you requested. It checks again by itself every 30 seconds, so you do not need to refresh. You can also Log out and come back later.',
-                    'An Admin gives roles under Office › Members › Role Requests (Approve) or with Manage Roles on your row.',
+                    'An Admin gives roles under System › Members › Role Requests (Approve) or with Manage Roles on your row.',
                 ],
             },
             {
@@ -415,7 +415,7 @@ export const ROLES = [
         color: 'red',
         summary: 'Runs the system: approves new members and gives roles, sets permissions, keeps the company settings, and can step in on any approval.',
         does: [
-            'Approve role requests and manage each member\'s roles (Office › Members).',
+            'Approve role requests and manage each member\'s roles (System › Members).',
             'Decide what each role may do (Settings › Roles).',
             'Company details, currencies, categories, signatories, stamps, integrations, fiscal quarters, capital goal rules, membership agreement, registration & tax, governance, maintenance (Settings).',
             'Set up external audits and give auditors their logins (Compliance › External audit).',

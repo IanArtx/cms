@@ -71,7 +71,7 @@ app.use(cors({
     },
     credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Put-Back-Key'],
     // v1.86.1 — lets the page read a download's file name (register of members)
     exposedHeaders: ['Content-Disposition'],
 }));
@@ -105,7 +105,9 @@ const globalLimiter = rateLimit({
     // v1.74.0 — the maintenance status check is asked every 30 s by
     // every open page and is cached server-side; it must never be what
     // uses up a person's allowance.
-    skip: (req) => req.path === '/health' || req.path === '/api/maintenance/status',
+    // v1.102.0 — a backup put back comes in many parts, each with the key of
+    // the server; wrong keys are counted on their own (restoreService).
+    skip: (req) => req.path === '/health' || req.path === '/api/maintenance/status' || req.path.startsWith('/api/put-back/'),
 });
 app.use(globalLimiter);
 
@@ -268,6 +270,8 @@ app.use('/api/email-settings', require('./src/routes/emailSettings')); // v1.88.
 app.use('/api/member-register', require('./src/routes/memberRegister')); // v1.86.1 — register of members and officers // v1.86.0 — access requests, invitations, blocked addresses
 app.use('/api/staff-access', require('./src/routes/staffAccess'));
 app.use('/api/service-fees', require('./src/routes/serviceFees'));
+app.use('/api/backups', require('./src/routes/backups')); // v1.102.0 — backups made by the system
+app.use('/api/put-back', require('./src/routes/putBack')); // v1.102.0 — a backup put back into a new, empty system
 
 // ============================================================
 // 404 HANDLER

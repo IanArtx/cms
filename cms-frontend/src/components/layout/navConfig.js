@@ -6,8 +6,8 @@
 // (page results) and MobileNav.jsx all read from here, so a page added
 // here appears consistently everywhere.
 //
-// Six groups replace the old flat list of ~26 links:
-//   Home · Money · Members' funds · Investments · Compliance · Office
+// Seven groups (v1.102.0: System has members, backups, settings and about):
+//   Home · Money · Members' funds · Investments · Compliance · Office · System
 //
 // Visibility rules are the SAME rules the old Sidebar used (copied
 // item by item) — this file changes where a link sits, never who can
@@ -50,6 +50,8 @@ import {
     CurrencyDollarIcon,
     ClockIcon,
     BuildingOffice2Icon,
+    CpuChipIcon, // v1.102.0 — System
+    ArchiveBoxArrowDownIcon,
 } from '@heroicons/react/24/outline';
 
 // v1.73.0 — permissions that let someone record money straight away
@@ -69,6 +71,7 @@ export const NAV_GROUPS = [
     { id: 'investments', label: 'Investments',    icon: ArrowTrendingUpIcon, color: '#fbbf24' },
     { id: 'compliance',  label: 'Compliance',     icon: ShieldCheckIcon,     color: '#f472b6' },
     { id: 'office',      label: 'Office',         icon: BriefcaseIcon,       color: '#a78bfa' },
+    { id: 'system',      label: 'System',         icon: CpuChipIcon,         color: '#94a3b8' }, // v1.102.0
 ];
 
 // ------------------------------------------------------------
@@ -178,14 +181,18 @@ export const NAV_ITEMS = [
       show: (c) => c.hasPermission('DOCUMENT_VIEW'), keywords: 'files minutes letters certificates templates' },
     { id: 'service-fees', label: 'Service fees', href: '/service-fees', group: 'office', icon: BriefcaseIcon,
       show: () => true, keywords: 'agreement fee staff contractor' },
-    { id: 'members', label: 'Members', href: '/users', group: 'office', icon: UsersIcon,
+
+    // ---- System (v1.102.0) ------------------------------------
+    { id: 'members', label: 'Members', href: '/users', group: 'system', icon: UsersIcon,
       // v1.86.1 — the Secretary, Assistant Secretary and Directors also reach it, for the register of members
       show: (c) => c.hasPermission('USER_VIEW_ALL') || c.hasPermission('USER_MANAGE')
           || c.hasRole(['Admin', 'Secretary', 'Assistant Secretary', 'Director']),
       keywords: 'users roles people shareholders register of members' },
-    { id: 'settings', label: 'Settings', href: '/settings', group: 'office', icon: Cog6ToothIcon,
+    { id: 'backups', label: 'Backups', href: '/backups', group: 'system', icon: ArchiveBoxArrowDownIcon,
+      show: (c) => c.hasRole(['Admin', 'Director']), keywords: 'backup copy restore put back password zip google drive onedrive dropbox pcloud email safety' },
+    { id: 'settings', label: 'Settings', href: '/settings', group: 'system', icon: Cog6ToothIcon,
       show: (c) => c.hasRole('Admin'), keywords: 'configuration currencies categories company' },
-    { id: 'about', label: 'About', href: '/about', group: 'office', icon: InformationCircleIcon,
+    { id: 'about', label: 'About', href: '/about', group: 'system', icon: InformationCircleIcon,
       show: () => true, keywords: 'help version' },
 ];
 
@@ -268,6 +275,11 @@ export const SUB_PAGE_LABELS = [
     { pattern: /^\/loans\/given\/\d+/,          label: 'Loan given' },
     { pattern: /^\/users\/\d+\/portfolio/,      label: 'Member portfolio' },
     { pattern: /^\/service-fees\/agreements\//, label: 'Agreement' },
+    { pattern: /^\/backups\/how-often/,         label: 'How often' }, // v1.102.0
+    { pattern: /^\/backups\/(places|connect|approve)/, label: 'Where they go' },
+    { pattern: /^\/backups\/password/,          label: 'Password' },
+    { pattern: /^\/backups\/put-back/,          label: 'Put a backup back' },
+    { pattern: /^\/backups\/\d+/,               label: 'Backup' },
 ];
 
 // ------------------------------------------------------------

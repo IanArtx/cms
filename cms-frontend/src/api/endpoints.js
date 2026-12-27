@@ -338,6 +338,7 @@ export const statisticsAPI = {
     deadlineDone: (id, data) => api.post(`/statistics/deadlines/${id}/done`, data),
     removeDeadline: (id, reason) => api.post(`/statistics/deadlines/${id}/remove`, { reason }),
     figure:  (key, params)  => api.get(`/statistics/figure/${key}`, { params }),
+    checkCause: (key)       => api.get(`/statistics/checks/${key}/cause`), // v1.102.1
     flags:   ()             => api.get('/statistics/flags'),
     check:   (id, note)     => api.post(`/statistics/flags/${id}/check`, { note }),
     confirmHolding: (id, reason) => api.post(`/statistics/flags/${id}/confirm`, { reason }),
@@ -347,6 +348,26 @@ export const statisticsAPI = {
 };
 // v1.100.0 — which parts are used, totals only (see utils/usage.js)
 export const visualManualAPI = { about: () => api.get('/visual-manual'), file: () => api.get('/visual-manual/file', { responseType: 'blob', timeout: 180000 }) };
+// v1.102.0 — backups made by the system (Admin and Directors)
+export const backupsAPI = {
+    view:      ()          => api.get('/backups'),
+    one:       (id)        => api.get(`/backups/${id}`),
+    waiting:   ()          => api.get('/backups/waiting'),
+    start:     (data)      => api.post('/backups', data),
+    again:     (id)        => api.post(`/backups/${id}/again`),
+    file:      (id, onDownloadProgress) => api.get(`/backups/${id}/file`, { responseType: 'blob', timeout: 0, onDownloadProgress }),
+    settings:  (data)      => api.put('/backups/settings', data),
+    password:  (data)      => api.post('/backups/password', data),
+    prove:     (password)  => api.post('/backups/password/prove', { password }),
+    keeper:    (data)      => api.put('/backups/keepers', data),
+    dropKeeper: (id)       => api.delete(`/backups/keepers/${id}`),
+    sheet:     (password, id) => api.post('/backups/sheet', { password, id: id || null }, { responseType: 'blob' }),
+    place:     (id)        => api.get(`/backups/places/${id}`),
+    connect:   (kind)      => api.post(`/backups/places/${kind}/connect`),
+    ask:       (data)      => api.post('/backups/places/ask', data, { timeout: 180000 }),
+    decide:    (id, data)  => api.post(`/backups/places/${id}/decide`, data),
+    remove:    (id, reason) => api.post(`/backups/places/${id}/remove`, { reason }),
+};
 export const usageAPI = { send: (data) => api.post('/usage', data) };
 export const budgetAPI = {
     get:      (year)        => api.get('/budget', { params: year ? { year } : {} }),
@@ -819,6 +840,8 @@ export const savingsAPI = {
     getMyLedger:     (params)         => api.get('/savings/ledger/me', { params }),
     getLedger:       (params)         => api.get('/savings/ledger', { params }),
     getMemberLedger: (userId, params) => api.get(`/savings/ledger/members/${userId}`, { params }),
+    tieDeposit:      (id, userId)     => api.post(`/savings/ledger/deposits/${id}/member`, { user_id: userId }), // v1.102.1
+    settleDeposit:   (id)             => api.post(`/savings/ledger/deposits/${id}/settle`),
     // Flexible (ongoing balance) savings
     getMySavings:     ()         => api.get('/savings/me'),
     getMyBalance:     ()         => api.get('/savings/balance/me'),

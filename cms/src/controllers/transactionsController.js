@@ -2110,9 +2110,23 @@ const performSingleReversal = async (client, tx, { reason, userId, ip }) => {
     // out of scope for the Side Fund branch above.
     let savingsReversed = false;
     if (tx.inflow_type === 'SAVINGS_DEPOSIT_IN') {
-        const entryResult = await client.query(`
+        let entryResult = await client.query(`
             SELECT * FROM member_savings WHERE transaction_id = $1 FOR UPDATE
         `, [tx.id]);
+        // v1.102.1 — a savings portion from before v1.41.0 has no entry of
+        // its own. Reversing only the bank side would leave the money on the
+        // member's balance, so the entry is added first.
+        if (entryResult.rows.length === 0) {
+            const trace = require('../services/savingsTraceService');
+            const loose = (await trace.looseDeposits(client)).find(d => d.tx === tx.id);
+            if (loose && !loose.user_id) {
+                throw createError.badRequest('The system does not know whose savings this deposit was. Open Savings › Ledger › Every member, choose the member for it, then reverse it.');
+            }
+            if (loose) {
+                await trace.addRecord(client, loose, loose.user_id, { id: userId });
+                entryResult = await client.query('SELECT * FROM member_savings WHERE transaction_id = $1 FOR UPDATE', [tx.id]);
+            }
+        }
 
         if (entryResult.rows.length > 0 && entryResult.rows[0].status !== 'REVERSED') {
             const entry = entryResult.rows[0];

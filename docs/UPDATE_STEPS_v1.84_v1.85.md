@@ -1,4 +1,4 @@
-# Updating to v1.84.0 + v1.85.0 + v1.85.1 + v1.85.2 + v1.86.0 + v1.86.1 + v1.86.2 + v1.87.0 + v1.87.1 + v1.88.0 + v1.89.0 + v1.90.0 + v1.90.1 + v1.91.0 + v1.92.0 + v1.93.0 + v1.94.0 + v1.94.1 + v1.95.0 + v1.96.0 + v1.97.0 + v1.98.0 + v1.98.1 + v1.98.2 + v1.98.3 + v1.99.0 + v1.100.0 + v1.100.1 + v1.101.0 — step by step
+# Updating to v1.84.0 + v1.85.0 + v1.85.1 + v1.85.2 + v1.86.0 + v1.86.1 + v1.86.2 + v1.87.0 + v1.87.1 + v1.88.0 + v1.89.0 + v1.90.0 + v1.90.1 + v1.91.0 + v1.92.0 + v1.93.0 + v1.94.0 + v1.94.1 + v1.95.0 + v1.96.0 + v1.97.0 + v1.98.0 + v1.98.1 + v1.98.2 + v1.98.3 + v1.99.0 + v1.100.0 + v1.100.1 + v1.101.0 + v1.102.0 + v1.102.1 — step by step
 
 This covers **your computer (local)** first, then **both online companies**. Do the local part first: if something goes wrong there, nothing online is affected.
 
@@ -118,6 +118,18 @@ The versions:
   - **One agenda and one set of minutes per meeting**, the same on the meeting, in the document generator, in Events and in Documents. They can be written on the day or long after.
   - **Action points** in To do, with a reminder 3 days before.
   - After the update: open Meetings and resolutions. If a line says that earlier agendas or minutes are not tied to a meeting yet, click it and decide for each.
+- **v1.102.0** (database change; one new backend package)
+  - **System › Backups:** a complete, locked copy of the company every month, sent to Google Drive, OneDrive, Dropbox, pCloud or email, and read back. The last 12 are kept in each place. At least one place is needed: the Admin connects it, a Director approves it.
+  - **The password** is kept by an Admin and a Director, who type it every 2 months. An Excel list with the password of every backup is archived again with each backup.
+  - **Putting one back** into a new, empty system, with all figures compared.
+  - **System** is a new group in the menu: Members, Backups, Settings, About.
+  - Repaired: a final documentation opened from Documents showed an empty page.
+  - After the update: follow **docs/BACKUPS_GUIDE.md**, section 1.
+- **v1.102.1** (no database change)
+  - **No more differences of 0.01.** Every entry is rounded once, before it is added up. The balance sheet, the income statement, the budget page and the statistics then end on the same cent. The view in EUR adds up line by line too.
+  - **The checks** say *agrees*, *rounding* or *differs*. On a difference, **Find the cause** names the entry, account, month or member and says what to do. There are 15 checks now: the savings ledger and the side fund ledger are compared too.
+  - **Savings and side fund ledgers from the first day.** The savings portions recorded with early contributions (before v1.41.0) were missing in the ledger and are now listed on their own days.
+  - **Repaired:** reversing such an early deposit lowered the bank account but not the member's balance. It lowers both now.
 
 > Safety rules
 > - Paste the Render database URL only into your own terminal. Never paste it into a chat or a document.
@@ -134,19 +146,25 @@ In the terminal windows running the backend (`cms`) and the frontend (`cms-front
 ### A2. Open a terminal in the `cms` folder
 In File Explorer, open `company management system\cms`, click the address bar, type `powershell`, and press Enter.
 
+### A2b. Install the new package (v1.102.0)
+```
+npm install
+```
+In the folder `cms`. Render does this by itself.
+
 ### A3. Check which updates are missing (read-only)
 ```
 node update_live_database.js
 ```
 - With no `--url`, it uses the database in `cms\.env` (your local one).
-- It prints the **database name** it reached, then a list of versions. Expect **1.84.0**, **1.85.0**, **1.86.0**, **1.87.0**, **1.88.0**, **1.89.0**, **1.90.0**, **1.91.0**, **1.93.0**, **1.94.0**, **1.95.0**, **1.97.0**, **1.98.0**, **1.98.1**, **1.98.2**, **1.99.0**, **1.100.0** and **1.101.0** to show as *missing* (only the ones you have not done yet).
+- It prints the **database name** it reached, then a list of versions. Expect **1.84.0**, **1.85.0**, **1.86.0**, **1.87.0**, **1.88.0**, **1.89.0**, **1.90.0**, **1.91.0**, **1.93.0**, **1.94.0**, **1.95.0**, **1.97.0**, **1.98.0**, **1.98.1**, **1.98.2**, **1.99.0**, **1.100.0**, **1.101.0** and **1.102.0** to show as *missing* (only the ones you have not done yet).
 - Write down the database name.
 
 ### A4. Apply the missing updates
 ```
 node update_live_database.js --apply --confirm=<the database name from A3>
 ```
-It should end with **"Database is now at 1.101.0."** Running it again only says "up to date".
+It should end with **"Database is now at 1.102.0."** Running it again only says "up to date".
 
 #### A4a. If it stops with "must be owner of table …" (local only)
 **Why:** some tables or functions in your local database were created by the PostgreSQL administrator account (`postgres`), for example when a file was run in pgAdmin. The system connects as the user in `cms\.env` (`DB_USER`), and PostgreSQL only lets a table's owner change it. Nothing was saved by the failed step.
@@ -167,7 +185,7 @@ It should end with **"Database is now at 1.101.0."** Running it again only says 
    ```
    node update_live_database.js --apply --confirm=<the database name from A3>
    ```
-   It carries on from where it stopped, and must end with "Database is now at 1.101.0."
+   It carries on from where it stopped, and must end with "Database is now at 1.102.0."
 
 If your administrator account is not called `postgres`, add `--admin=<its name>` to both commands. The online (Render) databases do not need this step.
 
@@ -269,12 +287,12 @@ Start the backend and frontend the way you normally do (for example `npm run dev
 8. **Documents › a share purchase receipt › Preview:** the bottom shows one signature block per person, each with their position.
 9. **Investments › Portfolio:** the first tile is **Held in Investments Now**. Its money market fund part equals the sum of the funds' balances. The chart shows "Held now (running balance)". If any investment is closed, a **Closed investments** card lists it with its result.
 10. **Members' funds › Fines › Settle With Savings:** choose a member. Their savings show in each currency (no "NaN"). Fines in another currency than the ones chosen are greyed out with the reason.
-11. **Office › Members** has two new tabs, **Access Requests** and **Invitations**:
+11. **System › Members** has two new tabs, **Access Requests** and **Invitations**:
     - **Access Requests › Waiting for access** lists accounts that never got a role. Fake addresses are flagged in red.
     - **Access settings** (below the list) shows *By invitation only (recommended)*.
     - Sign out, open the Register page: it says accounts are by invitation only.
     - Sign in again, go to **Invitations**, invite your own second email address, open the email and register from the link. The email is filled in for you, and you can sign in straight away. The role then waits under **Role Requests**.
-12. **Office › Members › Register:**
+12. **System › Members › Register:**
     - It lists every member with roles, details and shares.
     - **Download Excel** gives a file with four sheets (Members, Roles, Former members, About). Open it and check it.
     - **Print / Save as PDF** shows the register on the company letterhead.
@@ -290,7 +308,7 @@ Start the backend and frontend the way you normally do (for example `npm run dev
     - On a general meeting more than 48 hours away, as a shareholder, **Proxies › Appoint a proxy**. Pick a person or type a name, tick, lodge. The form appears in Documents and the register shows "By proxy". **Withdraw my proxy** undoes it.
     - As the Secretary, **Record a proxy for a member**.
     - **Rules & company details** has *Proxy forms close before the meeting: 48 hours*.
-15. **Office › Members (v1.87.0):**
+15. **System › Members (v1.87.0):**
     - **Access Requests › Access settings** shows *Remove accounts with no role after (days): 7*.
     - Pick lists elsewhere (for example Deposits › choose a member, or a meeting's chairperson) show only people with a role.
     - Try **Delete Permanently** on a test account: it is removed, or the message says which records stop it — never "Something went wrong".
@@ -303,7 +321,7 @@ Start the backend and frontend the way you normally do (for example `npm run dev
     - **My Profile:** the menu on the left opens separate pages; your signature is blue.
     - An investment's **Documents** are in groups; a chart anywhere has **Days / Weeks / Months / Years**.
 17. **v1.89.0 checks** (as Admin, on a test person — not yourself):
-    - **Office › Members** › on the person's row **Access limits** › *Add a rule* › *Hide a part of the system* › Tax, reason "test", **Save rule**. Sign in as that person (another browser or private window): Tax is gone from the menu, and opening `/tax` says it is not available. **My Profile › My access** shows the rule.
+    - **System › Members** › on the person's row **Access limits** › *Add a rule* › *Hide a part of the system* › Tax, reason "test", **Save rule**. Sign in as that person (another browser or private window): Tax is gone from the menu, and opening `/tax` says it is not available. **My Profile › My access** shows the rule.
     - Back as Admin: **End now** on that rule with a reason. The person sees Tax again after refreshing.
     - Try an **Approval limit** (e.g. *Every approval that involves money*, UGX 1,000) on someone who approves requisitions, then let them approve a bigger one: they get "you may approve up to UGX 1,000". End the rule afterwards.
     - **Members › Personal limits** lists everyone with rules.
@@ -397,7 +415,7 @@ Start the backend and frontend the way you normally do (for example `npm run dev
     - **Figures to look at › The limits** (Admin or Treasurer): lower *One investment is a large part of the company* until an investment appears. The person who recorded it cannot confirm it; another Director or the Treasurer can, with a reason. Put the limit back.
 
 32. **v1.100.0 checks:**
-    - **Statistics › Money and FX:** *Cash now* must equal the cash in the Balance Sheet. **Figures to look at › Check now** says 13 of 13.
+    - **Statistics › Money and FX:** *Cash now* must equal the cash in the Balance Sheet. **Figures to look at › Check now** says 15 of 15 (13 before v1.102.1).
     - **Statistics › Investments, Office and governance, System use, System health:** open each one. System use and System health start counting from now, so most numbers are still empty.
     - **Statistics › Legal deadlines:** add a test deadline that repeats every year, click **It is done**, and check that the next one appears. Then take it off with a reason.
     - As an ordinary member: Office and governance, System use and System health are not in the list.
@@ -412,6 +430,22 @@ Start the backend and frontend the way you normally do (for example `npm run dev
     - Record another one of the same kind with a day in between two others: both sides show the right last meeting.
     - As the Treasurer: only *Finance review* can be called. As an ordinary member who is not invited: the finance review is not in the list.
     - Open an AGM or board meeting: everything is as before, with *From the last meeting* and *Papers for this meeting* added.
+
+35. **v1.102.0 checks:**
+    - The menu has the group **System** with Members, Backups, Settings and About.
+    - As the Admin: **Backups › Password**, set one. Choose a Director under *Who keeps it*.
+    - **Where they go › Use email**, with an address of yours. As a Director, open **To do** and approve it.
+    - **Back up now.** After a minute the list says *Complete*, and the email holds a ZIP file. Open it with 7-Zip and the password; look into **3 Members** and **2 Money**, and compare a balance with the system.
+    - **Password › Download the newest list:** the Excel file names the backup and its password.
+    - As an ordinary member: Backups is not in the menu.
+    - **Documents:** open a final documentation; it is no longer empty.
+    - Google Drive and the other places are best connected **online**, because each needs the address of that system. See docs/BACKUPS_GUIDE.md.
+
+36. **v1.102.1 checks:**
+    - **Statistics › System health › Check again now:** the balance sheet and the budget page must say *agrees*. If one says *differs*, click **Find the cause** and send me what it shows.
+    - **Reports › Financial Statements › Balance Sheet:** "Assets = Liabilities + Equity" is green. Tick **Show in EUR** and add up a column: it gives the total under it.
+    - **Savings › Ledger › Every member:** the movements start with the first savings, and the green line says the ledger adds up. If a deposit is listed without a member, choose whose it is.
+    - **Side fund › Ledger › Every member:** the green line says it adds up.
 
 If all of that works, go online.
 
@@ -435,7 +469,7 @@ Use that URL in place of `"…"` below. Keep the quotes.
 node update_live_database.js --url "…"
 node update_live_database.js --url "…" --apply --confirm=<database name it printed>
 ```
-It must end with "Database is now at 1.101.0."
+It must end with "Database is now at 1.102.0."
 
 ### B4. Fixed rate (only if that company still shows the yellow banner)
 ```
@@ -486,18 +520,18 @@ Use the **other** database's URL.
 With **GitHub Desktop**:
 1. Open the repository.
 2. Check the list of changed files.
-3. Write the summary `v1.101.0 — meetings, events and documents together: own types of meeting, regular meetings, one agenda and one set of minutes, action points, papers`.
+3. Write the summary `v1.102.1 — backups (complete, locked, every month, put back into an empty system), menu group System; books rounded once, checks that say where a difference comes from, savings and side fund ledgers from the first day`.
 4. Click **Commit to main**, then **Push origin**.
 
 Or in a terminal at the project folder:
 ```
 git add -A
-git commit -m "v1.101.0 — meetings, events and documents together: own types of meeting, regular meetings, one agenda and one set of minutes, action points, papers"
+git commit -m "v1.102.1 — backups (complete, locked, every month, put back into an empty system), menu group System; books rounded once, checks that say where a difference comes from, savings and side fund ledgers from the first day"
 git push
 ```
 
 ### C2. Wait for Render
-Every service (both backends and both frontends) redeploys by itself. Wait until each one shows **Live** in the Render dashboard. The version shown at the bottom of the menu becomes **1.101.0**.
+Every service (both backends and both frontends) redeploys by itself. Wait until each one shows **Live** in the Render dashboard. The version shown at the bottom of the menu becomes **1.102.1**.
 
 ### C3. Check each backend's Build Command (v1.91.0)
 In the Render dashboard, open each **backend** (company 1 and company 2) › **Settings › Build Command**. It must read:
@@ -511,7 +545,7 @@ If it still says only `npm install`, paste the line above, **Save**, then **Manu
 2. The signatories sign the Registration round under **Reports › Certificate Signing Rounds**.
 3. **Reports › Records check:** no differences expected.
 4. **Remove the accounts you don't recognise (v1.86.0):**
-   1. Open **Office › Members › Access Requests**. *Waiting for access* lists every account that never got a role.
+   1. Open **System › Members › Access Requests**. *Waiting for access* lists every account that never got a role.
    2. Read each row: the warnings (red = fake address or scanner), when it registered, from which internet address, and which role it asked for.
    3. Click **Select the … flagged in red**. This picks the `scan-…@blockaid-scan.invalid` accounts. Also tick anyone else you don't know, for example "Monica Smith".
    4. Click **Decline selected**. Choose the reason "Not known to the company" (or type your own). Keep both boxes ticked:
@@ -577,7 +611,14 @@ If it still says only `npm install`, paste the line above, **Save**, then **Manu
     2. If a line says that earlier agendas or minutes are not tied to a meeting yet, click it and decide for each.
     3. Plan the regular meetings. Everyone invited is told on the notice day.
     4. Tell the members: say *Coming* or *Not coming* in the system; action points are in To do.
-25. **Settings › Maintenance:** turn it off.
+25. **v1.102.0:** follow **docs/BACKUPS_GUIDE.md**, sections 1 and 2, for each company:
+    1. Set the backup password and choose a Director as the second keeper.
+    2. Connect at least one place; a Director approves it.
+    3. **Back up now** and check that it is *Complete*. Download the list of passwords and keep it away from the backups.
+26. **v1.102.1:**
+    1. **Statistics › System health › Check again now.** Look at every line that says *differs* and click **Find the cause**.
+    2. **Savings › Ledger › Every member:** settle what is listed under *What does not add up*. **Side fund › Ledger › Every member:** the green line must say it adds up.
+27. **Settings › Maintenance:** turn it off.
 
 ## Part E — Afterwards, with URSB
 1. For every allotment marked **"Rate correction"**, file the return of allotment with URSB.

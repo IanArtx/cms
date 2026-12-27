@@ -3,12 +3,20 @@
 // Handles email/password login and 2FA verification.
 // ============================================================
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { useBranding } from '../../contexts/BrandingContext';
 import { getErrorMessage } from '../../utils/helpers';
 import ErrorMessage from '../../components/common/ErrorMessage';
+import api from '../../api/axios';
+
+// v1.102.0 — only a new, empty system whose server has a PUT_BACK_KEY offers this
+const PutBackLink = () => {
+    const [show, setShow] = useState(false);
+    useEffect(() => { let on = true; api.get('/put-back/status').then((r) => { if (on) setShow(!!r.data.data.possible); }).catch(() => {}); return () => { on = false; }; }, []);
+    return show ? <p className="mt-2 text-center text-sm text-gray-500">New and empty? <Link to="/put-back" className="text-primary-600 hover:text-primary-700 font-medium">Put a backup back</Link></p> : null;
+};
 
 const LoginPage = () => {
     const { login, verify2FA } = useAuth();
@@ -240,6 +248,7 @@ const LoginPage = () => {
                             </Link>
                         </p>
                     )}
+                    {step === 'login' && <PutBackLink />}
                 </div>
             </div>
         </div>

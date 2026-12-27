@@ -12,7 +12,7 @@
 // 1) CHECK (read-only — changes nothing):
 //       node update_live_database.js --url "postgresql://…"
 //    Shows which company/database it reached, and for every version
-//    from 1.58.0 to 1.101.0 whether its migration is already applied.
+//    from 1.58.0 to 1.102.0 whether its migration is already applied.
 //
 // 2) APPLY the missing migrations, oldest first:
 //       node update_live_database.js --url "postgresql://…" --apply --confirm=<database name>
@@ -101,6 +101,7 @@ const VERSIONS = [
     { v: '1.99.0', file: 'migration_v1.99.0.sql', what: 'statistics: the limits, the figures to look at, the nightly checks, the comparison figures; the yearly budget', check: tbl('statistics_months') },
     { v: '1.100.0', file: 'migration_v1.100.0.sql', what: 'the rest of the statistics: legal deadlines the company enters, system use (totals only), system health', check: tbl('system_backup_notes') },
     { v: '1.101.0', file: 'migration_v1.101.0.sql', what: 'the company\'s own types of meeting, regular meetings, decisions and action points, agenda and minutes kept on the meeting', check: tbl('meeting_document_choices') },
+    { v: '1.102.0', file: 'migration_v1.102.0.sql', what: 'backups made by the system: how often, the password and who keeps it, the places approved by a Director, every backup with its figures', check: tbl('system_copy') },
 ];
 
 // ---- arguments ------------------------------------------------------
@@ -222,7 +223,7 @@ const printStatus = (rows) => {
         }
 
         if (!missing.length) {
-            console.log('\n✅ This database is up to date (1.101.0). Nothing to apply.');
+            console.log('\n✅ This database is up to date (1.102.0). Nothing to apply.');
             return;
         }
         console.log(`\n${missing.length} migration(s) to apply, in this order: ${missing.map(m => m.v).join(' → ')}`);
@@ -284,7 +285,7 @@ const printStatus = (rows) => {
             console.log('\n⚠️  Still missing: ' + missing.map(m => m.v).join(', '));
             process.exitCode = 1;
         } else {
-            console.log('\n✅ Database is now at 1.100.0.');
+            console.log('\n✅ Database is now at 1.102.0.');
             console.log('   Next (v1.97.0): show the pledges of past months the new way — dry run first:');
             console.log('     node update_live_database.js [--url "…"] --script convert_past_pledges_v1.97.0.js --dry-run');
             console.log('   Next (v1.98.0): put the side fund months and credit right — dry run first:');

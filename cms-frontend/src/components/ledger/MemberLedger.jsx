@@ -50,8 +50,48 @@ const printLedger = ({ title, who, period, l, showMember }) => {
     printDocument(html, title);
 };
 
+// v1.102.1 — what does not add up, name by name, and the two things that
+// can be settled here by the Treasurer or the Admin.
+const ToSettle = ({ l, api, people, onDone }) => {
+    const { hasRole } = useAuth();
+    const may = hasRole('Admin') || hasRole('Treasurer');
+    const [pick, setPick] = useState({});
+    const [sure, setSure] = useState(null);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState(null);
+    const act = async (go) => { setBusy(true); setError(null); try { await go(); onDone(); } catch (e) { setError(getErrorMessage(e)); } finally { setBusy(false); } };
+    const cur = l.currency_code;
+    if (!l.differ?.length && !l.unknown?.length) return null;
+    return (
+        <div className="card !p-4 space-y-3">
+            <h3 className="section-title">What does not add up</h3>
+            {error && <ErrorMessage message={error} onDismiss={() => setError(null)} />}
+            {l.unknown.map((u) => (
+                <div key={u.tx} className="border-t border-gray-100 pt-3">
+                    <p className="text-sm font-semibold text-gray-900">{formatNumber(u.amount)} {cur} on {formatDate(u.date)}: whose savings are these?</p>
+                    <p className="text-xs text-gray-500 break-words">{u.text} · <span className="font-mono">{u.reference}</span></p>
+                    {may ? (
+                        <div className="flex flex-wrap gap-2 mt-2">
+                            <select className="input !w-auto !py-1.5 text-sm" aria-label="Member" value={pick[u.tx] || ''} onChange={(e) => setPick({ ...pick, [u.tx]: Number(e.target.value) })}><option value="">Choose the member…</option>{people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+                            <button type="button" className="btn-primary !py-1.5 text-sm" disabled={busy || !pick[u.tx]} onClick={() => act(() => api.tieDeposit(u.tx, pick[u.tx]))}>Put under this member</button>
+                        </div>
+                    ) : <p className="text-xs text-gray-500 mt-1">The Treasurer or the Admin says whose it is.</p>}
+                </div>
+            ))}
+            {l.differ.map((d) => (
+                <div key={d.user_id} className="border-t border-gray-100 pt-3">
+                    <p className="text-sm font-semibold text-gray-900">{d.name}: the movements come to {formatNumber(d.ledger)}, the balance is {formatNumber(d.kept)}</p>
+                    <p className="text-xs text-gray-500">{d.reversed_kept ? 'A deposit was reversed at the bank account, but it was never taken off this balance.' : l.unknown.length ? 'A deposit above may belong here.' : `${formatNumber(Math.abs(d.gap))} ${cur} ${d.gap > 0 ? 'more on the balance than in the movements' : 'less on the balance than in the movements'}. No record explains it, so the Admin has to look at it.`}</p>
+                    {d.reversed_kept && may && <button type="button" className="btn-secondary !py-1.5 text-sm mt-2" disabled={busy} onClick={() => (sure === d.reversed_kept ? act(() => api.settleDeposit(d.reversed_kept)) : setSure(d.reversed_kept))}>{sure === d.reversed_kept ? 'Yes, lower this balance' : 'Take it off the balance'}</button>}
+                </div>
+            ))}
+        </div>
+    );
+};
+
 const OneLedger = ({ l, fund, data, who, period }) => {
     const showMember = data.scope === 'ALL';
+    const partly = l.agrees && (l.differ?.length || l.unknown?.length); // the total is right, one member's part is not
     const cur = l.currency_code || '';
     const title = `${fund === 'side' ? 'Side Fund' : 'Savings'} Ledger${fund === 'side' ? '' : ` ${cur}`}`;
     const rows = [...l.rows].reverse(); // newest first on the screen
@@ -72,9 +112,9 @@ const OneLedger = ({ l, fund, data, who, period }) => {
                     : l.interest_waiting !== undefined ? <Figure label="Interest earned" value={formatNumber(l.interest_waiting)} sub={`not paid out yet · ${formatNumber(l.interest_paid)} paid`} />
                         : <Figure label="Balance before" value={formatNumber(l.opening)} sub="this period" />}
             </div>
-            <p className={`flex items-start gap-2 text-sm rounded-lg px-3 py-2 ${l.agrees ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'}`}>
-                {l.agrees ? <CheckCircleIcon className="h-5 w-5 flex-shrink-0" /> : <ExclamationTriangleIcon className="h-5 w-5 flex-shrink-0" />}
-                <span>{l.agrees ? 'The ledger adds up to the balance the system keeps.' : `The ledger adds up to ${formatNumber(l.balance_now)}, but the system keeps ${formatNumber(l.balance_kept)}. Please tell the Admin.`}</span>
+            <p className={`flex items-start gap-2 text-sm rounded-lg px-3 py-2 ${partly ? 'bg-yellow-50 text-yellow-800' : l.agrees ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'}`}>
+                {l.agrees && !partly ? <CheckCircleIcon className="h-5 w-5 flex-shrink-0" /> : <ExclamationTriangleIcon className="h-5 w-5 flex-shrink-0" />}
+                <span>{partly ? 'The whole ledger adds up, but not yet for every member. See below.' : l.agrees ? 'The ledger adds up to the balance the system keeps.' : `The ledger adds up to ${formatNumber(l.balance_now)}, but the system keeps ${formatNumber(l.balance_kept)}. ${l.differ?.length || l.unknown?.length ? 'Where it comes from is listed below.' : 'Please tell the Admin.'}`}</span>
             </p>
 
             <div className="card !p-0 overflow-hidden">
@@ -162,7 +202,7 @@ const MembersTable = ({ members, fund, onPick }) => {
 const MemberLedger = ({ api, fund }) => {
     const { hasRole } = useAuth();
     const officer = ['Treasurer', 'Assistant Treasurer', 'Director', 'Admin'].some((r) => hasRole(r));
-    const [who, setWho] = useState('me'); // 'me' | 'all' | user id
+    const [who, setWho] = useState(() => (officer && new URLSearchParams(window.location.search).get('who') === 'all' ? 'all' : 'me')); // 'me' | 'all' | user id
     const [range, setRange] = useState({ from: '', to: '' });
     const [data, setData] = useState(null);
     const [people, setPeople] = useState([]);
@@ -220,6 +260,7 @@ const MemberLedger = ({ api, fund }) => {
             {data && ledgers.map((l) => (
                 <div key={l.currency_code || 'one'} className="space-y-5">
                     <OneLedger l={l} fund={fund} data={data} who={whoText} period={period} />
+                    {fund === 'savings' && <ToSettle l={l} api={api} people={people} onDone={load} />}
                     {data.scope === 'ALL' && <MembersTable members={l.members || data.members} fund={fund} onPick={setWho} />}
                 </div>
             ))}

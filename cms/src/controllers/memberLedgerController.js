@@ -11,6 +11,7 @@
 const { asyncHandler } = require('../utils/errors');
 const { sendSuccess } = require('../utils/response');
 const ledger = require('../services/memberLedgerService');
+const trace = require('../services/savingsTraceService');
 
 const LEDGER_ROLES = ['Treasurer', 'Assistant Treasurer', 'Director', 'Admin'];
 
@@ -21,5 +22,8 @@ module.exports = {
     sideFundAll: asyncHandler(async (req, res) => sendSuccess(res, await ledger.sideFundAll(ledger.checkPeriod(req.query)))),
     savingsMine: asyncHandler(async (req, res) => sendSuccess(res, await ledger.savingsLedger(req.user.id, ledger.checkPeriod(req.query)))),
     savingsOne: asyncHandler(async (req, res) => sendSuccess(res, await ledger.savingsLedger(parseInt(req.params.userId, 10), ledger.checkPeriod(req.query)))),
+    // v1.102.1
+    savingsTie: asyncHandler(async (req, res) => { const name = await trace.tie(parseInt(req.params.id, 10), parseInt(req.body.user_id, 10), req.user); sendSuccess(res, null, `Put under ${name}. No balance was changed.`); }),
+    savingsSettle: asyncHandler(async (req, res) => { await trace.settleReversed(parseInt(req.params.id, 10), req.user); sendSuccess(res, null, 'Taken off the member\'s balance.'); }),
     savingsAll: asyncHandler(async (req, res) => sendSuccess(res, await ledger.savingsLedger(null, ledger.checkPeriod(req.query)))),
 };

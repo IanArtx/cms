@@ -41,7 +41,7 @@ const RULES = {
     HIGH_COST_MONTH: { title: 'An unusually high month of running costs', unit: 'times a normal month', words: (r) => `A month of running costs at ${r.limit_value} times a normal month, and at least UGX ${money(r.min_amount)} above it. Quiet until there are six months.`, min: 1, max: 20, hasMin: true },
     OWN_APPROVAL: { title: 'Someone tried to approve their own request', words: () => 'The system blocks it every time. The Directors are told.' },
     BOOKS_DISAGREE: { title: 'Two figures that must be the same are not', words: () => 'One of the nightly checks found a difference.' },
-    BACKUP_UNTESTED: { title: 'No backup was tested for a long time', unit: 'days', words: (r) => `The Admin has not noted a test of restoring a backup for more than ${r.limit_value} days.`, min: 30, max: 730, whole: true }, // v1.100.0
+    BACKUP_UNTESTED: { title: 'No backup was tested for a long time', unit: 'days', words: (r) => `No test of putting a backup back is noted for more than ${r.limit_value} days.`, min: 30, max: 730, whole: true }, // v1.100.0
     OLD_COMPARISON: { title: 'The comparison figures are old', unit: 'days', words: (r) => `The treasury bill or price growth figure is older than ${r.limit_value} days.`, min: 30, max: 730, whole: true },
 };
 const rules = async () => (await query(`
@@ -50,8 +50,15 @@ const rules = async () => (await query(`
     .sort((a, b) => Object.keys(RULES).indexOf(a.rule_key) - Object.keys(RULES).indexOf(b.rule_key));
 
 // ------------------------------------------------------------
-// DO THE FIGURES AGREE? (13 checks, each two figures from two places)
+// DO THE FIGURES AGREE? (15 checks, each two figures from two places)
+// v1.102.1 — three answers instead of two:
+//   AGREES    the same to the cent
+//   ROUNDING  apart by a few cents only; nothing to do, no alarm
+//   DIFFERS   a real difference; checkCauseService says where it is
+// Compared in whole cents, because 0.01 is not exact in a computer.
 // ------------------------------------------------------------
+const ROUNDING = 0.05;
+const stateOf = (c) => (!c.ok ? 'DIFFERS' : Math.round((Number(c.kept) - Number(c.worked_out)) * 100) === 0 ? 'AGREES' : 'ROUNDING');
 const runChecks = async () => {
     const t = today();
     const glService = require('./glService');
@@ -61,7 +68,10 @@ const runChecks = async () => {
         stats.valueAt(t), share.getOverview(), require('./recordChecksService').getRecordChecks(), stats.pledging(R), stats.valueChange(R), stats.holdings(), budget.getBudget(),
     ]);
     const out = [];
-    const add = (key, label, kept, worked, detail = null, tolerance = 0.01) => out.push({ key, label, kept: r2(kept), worked_out: r2(worked), ok: Math.abs(Number(kept) - Number(worked)) <= tolerance, detail });
+    const add = (key, label, kept, worked, detail = null, tolerance = ROUNDING) => {
+        const c = { key, label, kept: r2(kept), worked_out: r2(worked), ok: Math.abs(Math.round(Number(kept) * 100) - Math.round(Number(worked) * 100)) <= Math.round(tolerance * 100), detail };
+        out.push({ ...c, state: stateOf(c) });
+    };
     if (!v) return out; // nothing recorded yet
     const e = v.equity;
     add('BALANCE', 'The balance sheet: what is owned equals what is owed plus equity', e.totalAssets, r2(e.totalLiabilities + e.totalEquity));
@@ -84,6 +94,12 @@ const runChecks = async () => {
     add('CASH_FLOW', 'Where the cash went agrees with the Cash Flow Statement', flow.fx, flow.statement_fx, null, 1);
     const is = (await glService.computeIncomeStatement({ fromDate: b.year.start, toDate: t < b.year.end ? t : b.year.end, basis: glService.BASIS.FUNCTIONAL })).byCurrency[0];
     add('INCOME_STATEMENT', 'The budget page ends on the profit of the Income Statement', b.result.profit, is ? is.netIncome : 0);
+    // v1.102.1 — the two ledgers against the balances the system keeps
+    const ledger = require('./memberLedgerService'); const whole = { from: null, to: null };
+    const sv = (await ledger.savingsLedger(null, whole)).ledgers;
+    add('SAVINGS_LEDGER', 'Every member\'s savings equal the member\'s movements', sv.reduce((s, l) => s + l.differ.length + l.unknown.length, 0), 0, null, 0);
+    const sf = await ledger.sideFundAll(whole);
+    add('SIDE_FUND_LEDGER', 'The side fund equals its movements', sf.balance_kept, sf.balance_now);
     await query('DELETE FROM statistics_checks WHERE run_on = $1 AND check_key <> ALL($2::text[])', [t, out.map((c) => c.key)]);
     for (const c of out) await query(`
         INSERT INTO statistics_checks (check_key, run_on, label, ok, kept, worked_out, detail) VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -92,7 +108,7 @@ const runChecks = async () => {
     return out;
 };
 const lastChecks = async () => {
-    const rows = (await query(`SELECT check_key, label, ok, kept::float8 AS kept, worked_out::float8 AS worked_out, detail, ran_at FROM statistics_checks WHERE run_on = (SELECT MAX(run_on) FROM statistics_checks) ORDER BY ran_at, check_key`)).rows;
+    const rows = (await query(`SELECT check_key, label, ok, kept::float8 AS kept, worked_out::float8 AS worked_out, detail, ran_at FROM statistics_checks WHERE run_on = (SELECT MAX(run_on) FROM statistics_checks) ORDER BY ran_at, check_key`)).rows.map((c) => ({ ...c, state: stateOf(c) }));
     return { ran_at: rows.length ? rows[rows.length - 1].ran_at : null, total: rows.length, ok: rows.filter((r) => r.ok).length, rows };
 };
 
@@ -166,14 +182,14 @@ const look = async (checks) => {
     }
     if (on('OWN_APPROVAL')) found.push(...(await ownApprovals()));
     if (on('BOOKS_DISAGREE')) for (const c of checks || []) if (!c.ok) {
-        const counted = ['INVESTMENTS', 'FUNDS', 'PROJECTS'].includes(c.key);
-        found.push({ rule: 'BOOKS_DISAGREE', subject: c.key, level: counted ? 'WARNING' : 'CRITICAL', audience: 'OFFICERS', figure: r2(c.kept - c.worked_out), link: counted ? '/reports/record-checks' : '/statistics/figure/checks', title: 'Two figures that must be the same are not',
+        const counted = ['INVESTMENTS', 'FUNDS', 'PROJECTS', 'SAVINGS_LEDGER'].includes(c.key);
+        found.push({ rule: 'BOOKS_DISAGREE', subject: c.key, level: counted ? 'WARNING' : 'CRITICAL', audience: 'OFFICERS', figure: r2(c.kept - c.worked_out), link: c.key === 'SAVINGS_LEDGER' ? '/savings?tab=ledger&who=all' : counted ? '/reports/record-checks' : '/statistics/figure/checks', title: 'Two figures that must be the same are not',
             body: counted ? `${c.label}: ${c.kept} differ${c.detail ? ` (${c.detail})` : ''}.` : `${c.label}: ${c.kept.toLocaleString('en-GB')} and ${c.worked_out.toLocaleString('en-GB')}.` });
     }
     if (on('BACKUP_UNTESTED')) {
         const last = (await query(`SELECT MAX(happened_on)::text AS d FROM system_backup_notes WHERE kind = 'RESTORED'`)).rows[0].d;
         const n = last ? daysBetween(last, today()) : null;
-        if (n === null || n > lim('BACKUP_UNTESTED')) found.push({ rule: 'BACKUP_UNTESTED', subject: 'BACKUP', audience: 'OFFICERS', figure: n, link: '/statistics/health', title: 'No backup was tested for a long time', body: n === null ? 'No test of restoring a backup is noted yet. The Admin notes it on System health.' : `The last test was on ${day(last)}, ${n} days ago. Limit: ${lim('BACKUP_UNTESTED')} days.` });
+        if (n === null || n > lim('BACKUP_UNTESTED')) found.push({ rule: 'BACKUP_UNTESTED', subject: 'BACKUP', audience: 'OFFICERS', figure: n, link: '/backups/put-back', title: 'No backup was tested for a long time', body: n === null ? 'No test of putting a backup back is noted yet. The Admin notes it under Backups.' : `The last test was on ${day(last)}, ${n} days ago. Limit: ${lim('BACKUP_UNTESTED')} days.` });
     }
     if (on('OLD_COMPARISON')) for (const k of Object.values(await stats.benchmarks())) {
         const n = daysBetween(k.as_at, today());

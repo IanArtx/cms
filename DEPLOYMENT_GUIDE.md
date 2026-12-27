@@ -228,6 +228,12 @@ second part needs the first part done first.
      authorize it (add that account under **Test users** on the
      consent screen so it's allowed to proceed past the "unverified
      app" warning without needing Google's full verification review).
+   - **Then click Publish app** (page **Audience**), so that the status
+     says **In production**. While it says *Testing*, Google ends the
+     permission 7 days after each connection, and Meet links and backups
+     to Google Drive stop. No verification is needed for your own
+     account: at "Google hasn't verified this app" click **Advanced**,
+     then **Go to …**.
 4. **Create the OAuth Client ID.** Go to **APIs & Services** →
    **Credentials** → **Create Credentials** → **OAuth client ID**.
    - **Application type**: **Web application**.
@@ -239,7 +245,10 @@ second part needs the first part done first.
      Render address, e.g. `cms-backend-xxxx.onrender.com` — the exact
      value is also shown, once deployed, on Settings → Integrations in
      the app itself, so you can copy it from there instead of typing it
-     by hand). Click **Create**.
+     by hand).
+   - **Backups to Google Drive too (v1.102.0)?** Add a second URI,
+     `https://YOUR-BACKEND-ADDRESS/api/backups/connected/google`, and
+     enable the **Google Drive API** as in step 2. Click **Create**.
    - Google shows a **Client ID** and **Client Secret** — copy both
      somewhere safe (a password manager, not a plain text file).
 5. **Add the credentials to Render.** In the Render dashboard, open the
@@ -484,6 +493,16 @@ unchanged, just add the equivalent lines to `render.yaml` and
   the file `cms/assets/manual/visual-manual.pdf` in the backend; only people
   signed in can download it. Render's backups cannot be seen by the system:
   the Admin notes them under Statistics › System health.
+- **Backups** (v1.102.0): one new backend package (`npm install` in `cms`; Render
+  does it by itself). Run the updater on each database (adds the `backup_*`
+  tables and `system_copy`). New settings of the backend, only for the places
+  you use: `MICROSOFT_CLIENT_ID` / `_SECRET`, `DROPBOX_CLIENT_ID` / `_SECRET`,
+  `PCLOUD_CLIENT_ID` / `_SECRET`; Google Drive uses the values of the calendar.
+  Each click, the password and putting one back: `docs/BACKUPS_GUIDE.md`.
+- **Figures that agree** (v1.102.1): code only; no database change, no package,
+  no script. Afterwards open Statistics › System health › Check again now and
+  Savings › Ledger › Every member in each company.
+  Never set `PUT_BACK_KEY` on the running system.
 - **Meetings, events and documents together** (v1.101.0): run the updater on
   each database (adds `meeting_types`, `meeting_series`, `meeting_decisions`,
   `meeting_actions`, `meeting_document_choices` and a few columns on
@@ -587,7 +606,7 @@ unchanged, just add the equivalent lines to `render.yaml` and
 - **Register of members and officers** (v1.86.1): no database change. The
   backend gains one package (`exceljs`, for the Excel download): Render
   installs it by itself; on your computer run `npm install` in `cms` once.
-  Office › Members › Register — always made from the live records.
+  System › Members › Register — always made from the live records.
 - **Access control — invitations, declining unknown accounts** (v1.86.0): on
   **both** databases, before pushing the code, run `node update_live_database.js
   --url "…"` then `--apply --confirm=<database name>`. After the code is live,

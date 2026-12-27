@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { statisticsAPI } from '../../api/endpoints';
+import Checks from '../../components/statistics/Checks'; // v1.102.1
 import ErrorMessage from '../../components/common/ErrorMessage';
 import { getErrorMessage } from '../../utils/helpers';
 import { Hero, Rows, StatCard, StatFrame, dayText, eur, money, monthLong, ugx, useRange, useStat } from '../../components/statistics/kit';
@@ -46,7 +47,7 @@ const FigurePage = () => {
                     {d.value && <Hero label={d.title} value={ugx(d.value)} side={eur(d.value)} />}
                     <StatCard title="In plain words"><p className="m-0 text-sm leading-relaxed" style={{ color: 'var(--cms-text-primary)' }}>{d.plain}</p></StatCard>
                     {d.sum?.length > 0 && <StatCard title="The sum" note={d.note}><Rows rows={d.sum.map((x) => [x.label, value(x)])} /></StatCard>}
-                    {d.checks && <StatCard title="The checks" unit={d.ran_at ? `Last run on ${dayText(d.ran_at)}` : 'They run tonight for the first time'}>{d.checks.map((c) => <div key={c.check_key} className="stat-row"><span className="flex-1">{c.label}{!c.ok && <span className="block text-xs" style={{ color: 'var(--c-bad)' }}>{c.detail || `${Number(c.kept).toLocaleString('en-GB')} and ${Number(c.worked_out).toLocaleString('en-GB')}`}</span>}</span><span className={`delta ${c.ok ? 'delta-up' : 'delta-down'}`}>{c.ok ? 'agrees' : 'differs'}</span></div>)}</StatCard>}
+                    {d.checks && <Checks title="The checks" unit={d.ran_at ? `Last run on ${dayText(d.ran_at)}` : null} rows={d.checks} onRan={s.reload} />}
                     {d.table?.rows.length > 0 && <StatCard title={d.table.columns[0] === 'Month' || d.table.columns[0] === 'At the end of' ? 'Month by month' : 'One by one'} note={d.sum?.length ? null : d.note}><div className="overflow-x-auto" tabIndex={0}><table className="stat-table"><thead><tr>{d.table.columns.map((c, i) => <th key={c} className={i ? 'text-right' : 'text-left'}>{c}</th>)}</tr></thead><tbody>{d.table.rows.map((row, i) => <tr key={i}>{row.map((v, j) => (j ? <td key={j} className="text-right">{cell(v)}</td> : <th key={j}>{cell(v)}</th>))}</tr>)}</tbody></table></div></StatCard>}
                     {d.comparisons && <Comparisons rows={d.comparisons} canSet={d.can_set_comparison} onSaved={s.reload} />}
                     <StatCard title="Good to know"><Rows rows={[['Who can see it', d.who], ['Updated', key === 'checks' ? 'every night' : 'as soon as a record changes'], ['Formula', `version ${d.formula}`]]} /></StatCard>

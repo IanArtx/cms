@@ -17,7 +17,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import {
     documentsAPI, meetingsAPI, requisitionsAPI, capitalGoalsAPI, capitalGoalCallsAPI, esignConsentAPI,
-    usersAPI, investmentsAPI, grantsAPI, loansAPI, serviceFeesAPI, moneyApprovalsAPI, lawsAPI, budgetAPI,
+    usersAPI, investmentsAPI, grantsAPI, loansAPI, serviceFeesAPI, moneyApprovalsAPI, lawsAPI, budgetAPI, backupsAPI,
 } from '../api/endpoints';
 
 export const TODO_CHANGED = 'cms:todo-changed';
@@ -151,6 +151,10 @@ export default function useTodo({ enabled = true } = {}) {
                     key: `law-${v.id}`, group: 'role', tint: 'blue',
                     title: `Approve: ${v.citation || a.short_title}`, sub: 'Laws · a new version waits for a Director', action: 'Review', to: '/laws',
                 }))));
+        }
+        // v1.102.0 — backups: approve a place, prove the password, what went wrong
+        if (hasRole(['Admin', 'Director'])) {
+            add(backupsAPI.waiting(), (rows) => (rows || []).map(({ mine, ...r }) => ({ ...r, group: mine ? 'week' : r.tint === 'red' ? 'today' : 'role' })));
         }
         if (hasPermission('ROLE_ASSIGN')) {
             add(usersAPI.getRoleRequests({ status: 'PENDING' }), (rows) => (rows || []).map((r) => ({

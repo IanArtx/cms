@@ -42,11 +42,30 @@ pool.on('error', (err) => {
 });
 
 // ============================================================
+// ONE CONNECTION FOR EVERYTHING (v1.102.0)
+// onOneConnection(client, fn): while fn runs, query() and
+// withTransaction() everywhere in the code use this client. A backup uses
+// it with a read-only transaction that sees the database as it was at one
+// moment, so no figure in it can contradict another.
+// ============================================================
+const { AsyncLocalStorage } = require('async_hooks');
+const onOne = new AsyncLocalStorage();
+const onOneConnection = (client, fn) => {
+    let last = Promise.resolve(); // one question after the other
+    const store = { query: (text, params) => { const next = last.then(() => client.query(text, params)); last = next.catch(() => {}); return next; } };
+    return onOne.run(store, fn);
+};
+
+// ============================================================
 // QUERY HELPER
 // Wraps pool.query with error logging.
 // Usage:  const result = await query('SELECT * FROM users WHERE id = $1', [id]);
 // ============================================================
 const query = async (text, params) => {
+    // v1.102.0 — inside a backup or a restore every reading comes from one
+    // connection, so all figures are from the same moment
+    const one = onOne.getStore();
+    if (one) return one.query(text, params);
     const start = Date.now();
     try {
         const result = await pool.query(text, params);
@@ -76,6 +95,7 @@ const query = async (text, params) => {
 //   });
 // ============================================================
 const withTransaction = async (callback) => {
+    if (onOne.getStore()) return callback(onOne.getStore()); // v1.102.0 — already inside one
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
@@ -106,4 +126,4 @@ const checkConnection = async () => {
     }
 };
 
-module.exports = { query, withTransaction, checkConnection, pool };
+module.exports = { query, withTransaction, checkConnection, pool, onOneConnection };

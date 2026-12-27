@@ -37,6 +37,7 @@
 // transaction still missing an exchange rate is listed and fixed.
 // ============================================================
 
+import { balanceSheetIn, cashFlowIn, incomeStatementIn, trialBalanceIn } from '../../utils/presentation'; // v1.102.1
 import { useState, useEffect, useCallback, Fragment } from 'react';
 import { reportsAPI, accountsAPI } from '../../api/endpoints';
 import { getErrorMessage } from '../../utils/helpers';
@@ -92,7 +93,8 @@ const makeDisplay = (meta, showPresentation) => {
     const active = !!(showPresentation && meta && meta.basis === 'FUNCTIONAL' && pres && pres.rate);
     return {
         active,
-        money: (n) => fmt(active ? parseFloat(n || 0) * pres.rate : n),
+        rate: active ? pres.rate : null,
+        money: (n) => fmt(active ? parseFloat(n || 0) * pres.rate : n), // one figure alone (the general ledger)
         code: (fallback) => (active ? pres.currencyCode : fallback),
         symbol: (fallback) => (active ? pres.currencySymbol : fallback),
         note: active
@@ -100,6 +102,11 @@ const makeDisplay = (meta, showPresentation) => {
             : null,
     };
 };
+
+// v1.102.1 — a whole report in the second currency, so that the lines shown
+// add up to the totals shown (see utils/presentation.js). The figures are
+// converted there; the tabs only write them.
+const inView = (list, convert, display) => (display.active ? list.map((cb) => convert(cb, display.rate)) : list);
 
 // ============================================================
 // SHARED FILTER BAR — account picker + date controls + basis, its
@@ -391,7 +398,7 @@ const TrialBalanceTab = ({ accounts }) => {
             {report && report.byCurrency.length === 0 && (
                 <p className="text-sm text-gray-400 text-center py-6">No activity as of this date.</p>
             )}
-            {report && report.byCurrency.map(cb => (
+            {report && inView(report.byCurrency, trialBalanceIn, display).map(cb => (
                 <div key={cb.currencyCode || 'unknown'} className="card mb-4">
                     <CurrencyHeading code={cb.currencyCode} symbol={cb.currencySymbol} basis={report.basis} display={display} />
                     <div className="flex items-center justify-between mb-4">
@@ -411,17 +418,17 @@ const TrialBalanceTab = ({ accounts }) => {
                                     <td className="py-2 font-mono text-xs text-gray-400">{r.code}</td>
                                     <td>{r.name}</td>
                                     <td className="text-xs text-gray-400">{r.accountType}</td>
-                                    <td className="text-right">{r.totalDebit ? display.money(r.totalDebit) : '—'}</td>
-                                    <td className="text-right">{r.totalCredit ? display.money(r.totalCredit) : '—'}</td>
-                                    <td className="text-right font-medium">{display.money(r.balance)}</td>
+                                    <td className="text-right">{r.totalDebit ? fmt(r.totalDebit) : '—'}</td>
+                                    <td className="text-right">{r.totalCredit ? fmt(r.totalCredit) : '—'}</td>
+                                    <td className="text-right font-medium">{fmt(r.balance)}</td>
                                 </tr>
                             ))}
                         </tbody>
                         <tfoot>
                             <tr className="border-t-2 border-gray-200 font-semibold">
                                 <td colSpan={3} className="py-2">Totals</td>
-                                <td className="text-right">{display.money(cb.totalDebit)}</td>
-                                <td className="text-right">{display.money(cb.totalCredit)}</td>
+                                <td className="text-right">{fmt(cb.totalDebit)}</td>
+                                <td className="text-right">{fmt(cb.totalCredit)}</td>
                                 <td></td>
                             </tr>
                         </tfoot>
@@ -549,7 +556,7 @@ const BalanceSheetTab = ({ accounts }) => {
 
     const Row = ({ r }) => (
         <div className="flex justify-between text-sm py-1.5 border-b border-gray-50 last:border-0">
-            <span>{r.name}</span><span className="font-medium">{display.money(r.balance)}</span>
+            <span>{r.name}</span><span className="font-medium">{fmt(r.balance)}</span>
         </div>
     );
 
@@ -564,12 +571,12 @@ const BalanceSheetTab = ({ accounts }) => {
             {report && report.byCurrency.length === 0 && (
                 <p className="text-sm text-gray-400 text-center py-6">No activity as of this date.</p>
             )}
-            {report && report.byCurrency.map(cb => (
+            {report && inView(report.byCurrency, balanceSheetIn, display).map(cb => (
                 <div key={cb.currencyCode || 'unknown'} className="space-y-4 mb-8">
                     <CurrencyHeading code={cb.currencyCode} symbol={cb.currencySymbol} basis={report.basis} display={display} />
-                    <ReconciliationBadge ok={cb.balanced} okLabel="Assets = Liabilities + Equity" badLabel={`Out of balance by ${display.money(cb.difference)} — please review`} />
+                    <ReconciliationBadge ok={cb.balanced} okLabel="Assets = Liabilities + Equity" badLabel={`Out of balance by ${fmt(cb.difference)} — please review`} />
                     {cb.cashReconciliation.matches === false && (
-                        <ReconciliationBadge ok={false} badLabel={`Ledger cash (${display.money(cb.cashReconciliation.ledgerCash)}) does not match live account balances (${display.money(cb.cashReconciliation.actualCash)})${report.asOfDate !== todayStr() ? ' — live balances are as of today, so this check only applies to a balance sheet dated today' : ''}`} />
+                        <ReconciliationBadge ok={false} badLabel={`Ledger cash (${fmt(cb.cashReconciliation.ledgerCash)}) does not match live account balances (${fmt(cb.cashReconciliation.actualCash)})${report.asOfDate !== todayStr() ? ' — live balances are as of today, so this check only applies to a balance sheet dated today' : ''}`} />
                     )}
                     {cb.cashReconciliation.matches === null && (
                         <ReconciliationBadge ok={false} badLabel="Live account balances could not be converted to compare — an exchange rate is missing for the report date" />
@@ -579,7 +586,7 @@ const BalanceSheetTab = ({ accounts }) => {
                             <h3 className="section-title mb-3">Assets</h3>
                             {cb.assets.map(r => <Row key={r.code} r={r} />)}
                             <div className="flex justify-between text-sm font-bold pt-2 mt-2 border-t border-gray-200">
-                                <span>Total Assets</span><span>{display.money(cb.totalAssets)}</span>
+                                <span>Total Assets</span><span>{fmt(cb.totalAssets)}</span>
                             </div>
                         </div>
                         <div className="space-y-4">
@@ -587,17 +594,17 @@ const BalanceSheetTab = ({ accounts }) => {
                                 <h3 className="section-title mb-3">Liabilities</h3>
                                 {cb.liabilities.length === 0 ? <p className="text-sm text-gray-400">None</p> : cb.liabilities.map(r => <Row key={r.code} r={r} />)}
                                 <div className="flex justify-between text-sm font-bold pt-2 mt-2 border-t border-gray-200">
-                                    <span>Total Liabilities</span><span>{display.money(cb.totalLiabilities)}</span>
+                                    <span>Total Liabilities</span><span>{fmt(cb.totalLiabilities)}</span>
                                 </div>
                             </div>
                             <div className="card">
                                 <h3 className="section-title mb-3">Equity</h3>
                                 {cb.equity.map(r => <Row key={r.code} r={r} />)}
                                 <div className="flex justify-between text-sm py-1.5 border-b border-gray-50">
-                                    <span>Net Income to Date</span><span className="font-medium">{display.money(cb.netIncomeToDate)}</span>
+                                    <span>Net Income to Date</span><span className="font-medium">{fmt(cb.netIncomeToDate)}</span>
                                 </div>
                                 <div className="flex justify-between text-sm font-bold pt-2 mt-2 border-t border-gray-200">
-                                    <span>Total Equity</span><span>{display.money(cb.totalEquity)}</span>
+                                    <span>Total Equity</span><span>{fmt(cb.totalEquity)}</span>
                                 </div>
                             </div>
                         </div>
@@ -617,18 +624,18 @@ const BalanceSheetTab = ({ accounts }) => {
 // v1.83.0 — split into realised (transfers: bank rate vs the reference
 // rate of the day, 4610 / 5610) and unrealised (month-end revaluation,
 // 4600 / 5600) when the server sends the split.
-const FxDetailNote = ({ detail, display }) => (detail ? (
+const FxDetailNote = ({ detail }) => (detail ? (
     <div className="text-xs text-gray-400 mt-0.5 space-y-0.5">
         {detail.realised && (detail.realised.gains || detail.realised.losses) ? (
             <>
                 <p>Realised (currency converted on transfers, at the bank's rate against the day's reference rate):
-                    gains {display.money(detail.realised.gains)} less losses {display.money(detail.realised.losses)}.</p>
+                    gains {fmt(detail.realised.gains)} less losses {fmt(detail.realised.losses)}.</p>
                 <p>Unrealised (month-end revaluation of balances still held):
-                    gains {display.money(detail.unrealised.gains)} less losses {display.money(detail.unrealised.losses)}.</p>
+                    gains {fmt(detail.unrealised.gains)} less losses {fmt(detail.unrealised.losses)}.</p>
             </>
         ) : (
             <p>
-                FX gains {display.money(detail.gains)} less FX losses {display.money(detail.losses)} — revaluation of foreign-currency
+                FX gains {fmt(detail.gains)} less FX losses {fmt(detail.losses)} — revaluation of foreign-currency
                 balances; gains and losses on the two sides of the same transaction (e.g. a EUR loan and the EUR cash that repaid it) offset here.
             </p>
         )}
@@ -655,7 +662,7 @@ const IncomeStatementTab = ({ accounts, fyStart }) => {
             {report && report.byCurrency.length === 0 && (
                 <p className="text-sm text-gray-400 text-center py-6">No activity in this range.</p>
             )}
-            {report && report.byCurrency.map(cb => (
+            {report && inView(report.byCurrency, incomeStatementIn, display).map(cb => (
                 <div key={cb.currencyCode || 'unknown'} className="mb-6">
                     <CurrencyHeading code={cb.currencyCode} symbol={cb.currencySymbol} basis={report.basis} display={display} />
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -664,13 +671,13 @@ const IncomeStatementTab = ({ accounts, fyStart }) => {
                             {cb.revenue.length === 0 ? <p className="text-sm text-gray-400">None this period</p> : cb.revenue.map(r => (
                                 <div key={r.code} className="py-1.5 border-b border-gray-50 last:border-0">
                                     <div className="flex justify-between text-sm">
-                                        <span>{r.name}</span><span className="font-medium text-green-600">{display.money(r.amount)}</span>
+                                        <span>{r.name}</span><span className="font-medium text-green-600">{fmt(r.amount)}</span>
                                     </div>
-                                    {r.isNetFx && <FxDetailNote detail={cb.fxDetail} display={display} />}
+                                    {r.isNetFx && <FxDetailNote detail={cb.fxDetail} />}
                                 </div>
                             ))}
                             <div className="flex justify-between text-sm font-bold pt-2 mt-2 border-t border-gray-200">
-                                <span>Total Revenue</span><span>{display.money(cb.totalRevenue)}</span>
+                                <span>Total Revenue</span><span>{fmt(cb.totalRevenue)}</span>
                             </div>
                         </div>
                         <div className="card">
@@ -678,13 +685,13 @@ const IncomeStatementTab = ({ accounts, fyStart }) => {
                             {cb.expenses.length === 0 ? <p className="text-sm text-gray-400">None this period</p> : cb.expenses.map(r => (
                                 <div key={r.code} className="py-1.5 border-b border-gray-50 last:border-0">
                                     <div className="flex justify-between text-sm">
-                                        <span>{r.name}</span><span className="font-medium text-red-600">{display.money(r.amount)}</span>
+                                        <span>{r.name}</span><span className="font-medium text-red-600">{fmt(r.amount)}</span>
                                     </div>
-                                    {r.isNetFx && <FxDetailNote detail={cb.fxDetail} display={display} />}
+                                    {r.isNetFx && <FxDetailNote detail={cb.fxDetail} />}
                                 </div>
                             ))}
                             <div className="flex justify-between text-sm font-bold pt-2 mt-2 border-t border-gray-200">
-                                <span>Total Expenses</span><span>{display.money(cb.totalExpenses)}</span>
+                                <span>Total Expenses</span><span>{fmt(cb.totalExpenses)}</span>
                             </div>
                         </div>
                         {/* v1.70.0 — income tax is shown below profit before tax:
@@ -695,7 +702,7 @@ const IncomeStatementTab = ({ accounts, fyStart }) => {
                                 <>
                                     <div className="flex justify-between text-base font-semibold">
                                         <span>Profit / (Loss) Before Tax</span>
-                                        <span className={cb.profitBeforeTax >= 0 ? 'text-green-600' : 'text-red-600'}>{display.money(cb.profitBeforeTax)}</span>
+                                        <span className={cb.profitBeforeTax >= 0 ? 'text-green-600' : 'text-red-600'}>{fmt(cb.profitBeforeTax)}</span>
                                     </div>
                                     {(cb.incomeTax || []).length === 0 ? (
                                         <div className="flex justify-between text-sm text-gray-400">
@@ -703,7 +710,7 @@ const IncomeStatementTab = ({ accounts, fyStart }) => {
                                         </div>
                                     ) : cb.incomeTax.map(r => (
                                         <div key={r.code} className="flex justify-between text-sm">
-                                            <span>Less: {r.name}</span><span className="text-red-600">({display.money(r.amount)})</span>
+                                            <span>Less: {r.name}</span><span className="text-red-600">({fmt(r.amount)})</span>
                                         </div>
                                     ))}
                                     <p className="text-xs text-gray-400">
@@ -714,7 +721,7 @@ const IncomeStatementTab = ({ accounts, fyStart }) => {
                             )}
                             <div className="flex justify-between text-lg font-bold pt-2 border-t border-gray-200">
                                 <span>{cb.profitBeforeTax !== undefined ? 'Profit / (Loss) After Tax' : 'Net Income'}</span>
-                                <span className={cb.netIncome >= 0 ? 'text-green-600' : 'text-red-600'}>{display.money(cb.netIncome)}</span>
+                                <span className={cb.netIncome >= 0 ? 'text-green-600' : 'text-red-600'}>{fmt(cb.netIncome)}</span>
                             </div>
                         </div>
                     </div>
@@ -748,34 +755,34 @@ const CashFlowTab = ({ accounts, fyStart }) => {
             {report && report.byCurrency.length === 0 && (
                 <p className="text-sm text-gray-400 text-center py-6">No activity in this range.</p>
             )}
-            {report && report.byCurrency.map(cb => (
+            {report && inView(report.byCurrency, cashFlowIn, display).map(cb => (
                 <div key={cb.currencyCode || 'unknown'} className="space-y-4 mb-6">
                     <CurrencyHeading code={cb.currencyCode} symbol={cb.currencySymbol} basis={report.basis} display={display} />
                     <ReconciliationBadge ok={cb.reconciles}
                         okLabel="Net cash change reconciles with the ledger's own cash balances"
-                        badLabel={`Reconciliation gap: expected ${display.money(cb.expectedChange)}, computed ${display.money(cb.netChangeInCash + (cb.fxEffectOnCash || 0))}`} />
+                        badLabel={`Reconciliation gap: expected ${fmt(cb.expectedChange)}, computed ${fmt(cb.netChangeInCash + (cb.fxEffectOnCash || 0))}`} />
                     <div className="card">
                         <div className="flex justify-between text-sm py-2 border-b border-gray-100">
-                            <span>Operating Activities</span><span className="font-medium">{display.money(cb.operatingNet)}</span>
+                            <span>Operating Activities</span><span className="font-medium">{fmt(cb.operatingNet)}</span>
                         </div>
                         <div className="flex justify-between text-sm py-2 border-b border-gray-100">
-                            <span>Investing Activities</span><span className="font-medium">{display.money(cb.investingNet)}</span>
+                            <span>Investing Activities</span><span className="font-medium">{fmt(cb.investingNet)}</span>
                         </div>
                         <div className="flex justify-between text-sm py-2 border-b border-gray-100">
-                            <span>Financing Activities</span><span className="font-medium">{display.money(cb.financingNet)}</span>
+                            <span>Financing Activities</span><span className="font-medium">{fmt(cb.financingNet)}</span>
                         </div>
                         <div className="flex justify-between text-sm font-bold pt-2 mt-2 border-t border-gray-200">
-                            <span>Net Change in Cash</span><span>{display.money(cb.netChangeInCash)}</span>
+                            <span>Net Change in Cash</span><span>{fmt(cb.netChangeInCash)}</span>
                         </div>
                         {isFunctional && (
                             <div className="flex justify-between text-sm py-2 border-b border-gray-100">
                                 <span>Effect of exchange-rate changes on cash held in foreign currency</span>
-                                <span className="font-medium">{display.money(cb.fxEffectOnCash)}</span>
+                                <span className="font-medium">{fmt(cb.fxEffectOnCash)}</span>
                             </div>
                         )}
                         <p className="text-xs text-gray-400 mt-4">
-                            Opening cash {display.money(cb.openingCash)} → Closing cash {display.money(cb.closingCash)}.
-                            Internal transfers between the club's own accounts ({display.money(cb.internalTransfersNet)}) are excluded above,
+                            Opening cash {fmt(cb.openingCash)} → Closing cash {fmt(cb.closingCash)}.
+                            Internal transfers between the club's own accounts ({fmt(cb.internalTransfersNet)}) are excluded above,
                             since they don't change the club's total cash position.
                         </p>
                     </div>

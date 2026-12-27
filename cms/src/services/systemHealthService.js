@@ -7,8 +7,8 @@
 //               and writes the totals of the day once a minute.
 //   • heartbeat the server notes the time once a minute. A gap of more
 //               than 3 minutes is kept as a time the system was down.
-//   • backups   Render makes them; the system cannot see them. The Admin
-//               notes the day a backup was seen or restored as a test.
+//   • backups   v1.102.0: the system makes its own (System › Backups). The
+//               Admin notes the day one was put back as a test.
 // ============================================================
 const { query, withTransaction } = require('../config/database');
 const { createError } = require('../utils/errors');
@@ -108,7 +108,7 @@ const page = async (user, checks) => {
         FROM audit_log WHERE created_at >= $1::date`, [since])).rows[0];
     return {
         days: DAYS, since, counted_from: days[0]?.day || null, admin, checks, up, slow, requests: sum('requests'), errors: sum('errors'), emails: { sent: sum('emails_sent'), failed: sum('emails_failed') },
-        backups: { seen: await note('SEEN'), restored: await note('RESTORED'), every }, security: { ...s, blocked: sum('signins_blocked') }, sizes,
+        backups: { seen: await note('SEEN'), restored: await note('RESTORED'), every, own: await require('./backup/backupService').summary().catch(() => null) }, security: { ...s, blocked: sum('signins_blocked') }, sizes,
     };
 };
 const noteBackup = async ({ kind, happened_on: on, note }, user) => {

@@ -136,6 +136,48 @@ const SHARE_CAPITAL_GL_CODE = '3000';
 const SHARE_PREMIUM_GL_CODE = '3010';
 const CAPITAL_PENDING_GL_CODE = '3020';
 
+// ============================================================
+// v1.102.1 — EVERY ENTRY IN WHOLE CENTS
+// Amounts are stored with four decimals (EUR 10.55 at 4,012.3456 =
+// UGX 42,330.2461). The books used to add those up and round only the
+// result, account by account — so two totals of the very same entries
+// could end 0.01 apart. Now each entry is rounded once, the same on its
+// debit and its credit side, BEFORE anything is added. Every statement is
+// then a sum of the same whole cents: they agree exactly, for any date.
+//
+// A bank account that holds amounts below one cent: what an entry was
+// rounded by is carried to the next entry of the same account, so the
+// cash in the books never drifts away from the account's own balance.
+// The order is the order of recording (id), so an earlier entry never
+// changes afterwards; a reversal always undoes exactly what was booked.
+// Returns a Map (transaction id -> amount) for the entries of accounts
+// that need it; all others are simply rounded.
+// ============================================================
+const cents = (n) => Math.round((Number(n) || 0) * 100);
+const sameMoney = (a, b) => cents(Number(a) - Number(b)) === 0;
+const getCarriedAmounts = async () => {
+    const r = await query(`
+        SELECT id, account_id, reversal_of, amount, transaction_type
+        FROM   transactions
+        WHERE  status = 'POSTED'
+        AND    account_id IN (SELECT account_id FROM transactions WHERE status = 'POSTED' AND amount <> ROUND(amount, 2))
+        ORDER  BY account_id, id
+    `);
+    const booked = new Map(); // transaction id -> whole cents
+    let account = null;
+    let carry = 0;            // what is still to be booked, in 1/100 of a cent
+    for (const t of r.rows) {
+        if (t.account_id !== account) { account = t.account_id; carry = 0; }
+        const sign = ['CREDIT', 'REVERSAL_CREDIT'].includes(t.transaction_type) ? 1 : -1;
+        const exact = Math.round(parseFloat(t.amount) * 10000);
+        const undone = t.reversal_of ? booked.get(t.reversal_of) : undefined;
+        const value = undone !== undefined ? undone : Math.max(0, sign * Math.round((sign * exact + carry) / 100));
+        carry += sign * (exact - value * 100);
+        booked.set(t.id, value);
+    }
+    return new Map([...booked].map(([id, value]) => [id, value / 100]));
+};
+
 const normalizeBasis = (basis) => (basis === BASIS.CURRENCY ? BASIS.CURRENCY : BASIS.FUNCTIONAL);
 
 // v1.70.0 columns may not exist yet on a database that hasn't run
@@ -331,6 +373,7 @@ const getTransactionLedgerLines = async ({ accountId, fromDate, toDate, basis = 
 
     const isCashIn = (txType) => txType === 'CREDIT' || txType === 'REVERSAL_CREDIT';
     const functional = basis === BASIS.FUNCTIONAL;
+    const carried = await getCarriedAmounts(); // v1.102.1 — whole cents
 
     const lines = [];
     const unconverted = [];
@@ -338,7 +381,7 @@ const getTransactionLedgerLines = async ({ accountId, fromDate, toDate, basis = 
         const cashIn = isCashIn(t.transaction_type);
         const originalAmount = parseFloat(t.amount);
 
-        let amount = originalAmount;
+        let amount = carried.has(t.id) ? carried.get(t.id) : round2(originalAmount);
         let currencyFields = {
             currencyId:     t.currency_id,
             currencyCode:   t.currency_code,
@@ -352,7 +395,7 @@ const getTransactionLedgerLines = async ({ accountId, fromDate, toDate, basis = 
                 });
                 continue;
             }
-            amount = parseFloat(t.functional_amount);
+            if (t.currency_id !== ctx.functionalCurrency.id) amount = round2(parseFloat(t.functional_amount));
             currencyFields = {
                 currencyId:     ctx.functionalCurrency.id,
                 currencyCode:   ctx.functionalCurrency.code,
@@ -705,9 +748,13 @@ const getShareAllotmentLines = async ({ fromDate, toDate, basis, ctx }) => {
             push(a, date, pendingGl.id, sign * capital, rate, label);    // Cr 3020
             return;
         }
+        // v1.102.1 — three sides rounded one by one may miss by a cent: the
+        // premium is what is left of the other two
+        const whole = Math.abs(consideration - capital - premium) < 0.02;
+        const premiumCents = whole ? round2(round2(consideration) - round2(capital)) : premium;
         push(a, date, pendingGl.id, sign * consideration, rate, label);  // Dr 3020
         push(a, date, capitalGl.id, sign * -capital, rate, label);       // Cr 3000
-        push(a, date, premiumGl.id, sign * -premium, rate, label);       // Cr 3010 (Dr if issued below nominal)
+        push(a, date, premiumGl.id, sign * -premiumCents, rate, label);       // Cr 3010 (Dr if issued below nominal)
     };
 
     for (const a of result.rows) {
@@ -856,6 +903,20 @@ const getLedgerLines = async ({ accountId = null, fromDate = null, toDate = null
     };
 };
 
+// v1.102.1 — the entries whose debit and credit side are not the same.
+// There should never be one: every entry is booked on both sides with one
+// amount. When the balance sheet does not balance, the cause is listed here.
+const findUnbalancedEntries = async ({ asOfDate = null } = {}) => {
+    const { lines } = await getLedgerLines({ toDate: asOfDate, basis: BASIS.FUNCTIONAL });
+    const entries = new Map();
+    for (const l of lines) {
+        const key = [l.sourceType, l.sourceId, l.date, l.referenceCode, l.description].join('|');
+        if (!entries.has(key)) entries.set(key, { date: l.date, reference: l.referenceCode, text: l.description, source: l.sourceType, gap: 0 });
+        entries.get(key).gap += cents(l.debit) - cents(l.credit);
+    }
+    return [...entries.values()].filter(e => e.gap !== 0).map(e => ({ ...e, gap: e.gap / 100 })).sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap));
+};
+
 // What every report returns alongside its own figures.
 const publicMeta = (meta) => ({
     basis: meta.basis,
@@ -909,7 +970,7 @@ const computeTrialBalance = async ({ accountId = null, asOfDate = null, basis = 
 
         return {
             currencyId: group.currencyId, currencyCode: group.currencyCode, currencySymbol: group.currencySymbol,
-            rows, totalDebit, totalCredit, balanced: Math.abs(totalDebit - totalCredit) < 0.01,
+            rows, totalDebit, totalCredit, balanced: sameMoney(totalDebit, totalCredit),
         };
     }));
 
@@ -1042,7 +1103,7 @@ const computeBalanceSheet = async ({ accountId = null, asOfDate, basis = BASIS.F
             currencyId: tb.currencyId, currencyCode: tb.currencyCode, currencySymbol: tb.currencySymbol,
             assets: byType.ASSET, liabilities: byType.LIABILITY, equity: byType.EQUITY,
             totalAssets, totalLiabilities, contributedEquity, netIncomeToDate, totalEquity,
-            balanced: Math.abs(check) < 0.01, difference: check,
+            balanced: sameMoney(check, 0), difference: check,
             cashReconciliation: {
                 ledgerCash,
                 actualCash,
@@ -1311,6 +1372,8 @@ module.exports = {
     updateInflowTypeMapping,
     getFunctionalContext,
     getLedgerLines,
+    findUnbalancedEntries, // v1.102.1
+    sameMoney,             // v1.102.1
     computeTrialBalance,
     computeGeneralLedger,
     computeBalanceSheet,

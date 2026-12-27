@@ -1,8 +1,8 @@
 # The CMS Bible
 ### The Complete Technical Reference for the ZWECK TUKULA Ltd Company Management System
 
-**Version documented:** 1.101.0
-**Last updated:** 21 December 2026
+**Version documented:** 1.102.1
+**Last updated:** 27 December 2026
 **Status:** Living document — update this file in the same session as any code change (see "How to Keep This Document Alive" near the end).
 
 ---
@@ -3314,6 +3314,46 @@ Requested 26 Dec 2026, screens approved the same day with four answers: the chai
 
 Meeting times are shown in Kampala time everywhere, also in the calendar for somebody in another country, with the local time beside it. Diagram `docs/v1.101.0_meetings.mermaid`.
 
+#### 76. Backups (v1.102.0)
+
+Requested 26 Dec 2026; screens approved the same day with: every month on the 1st at 02:00 Kampala, the last 12 kept; an Admin and a Director keep the password and prove it; an Excel list with the password of every backup archived each time; at least one place per company; the yearly test sends no email; Members, Backups, Settings and About get their own group **System** in the menu. The steps for people are in `docs/BACKUPS_GUIDE.md`.
+
+**76.1 What it is** (`services/backup/composeBackup.js`). One read-only snapshot of the database (`REPEATABLE READ`, kept on one connection by `onOneConnection` in `config/database.js`), so all figures belong to the same moment. Folders: 0 Contents list, 1 Records to put back (one `.jsonl` per table), 2 Money, 3 Members (a folder each), 4 Other records, 5 Documents (by category and year), 6 Company and settings. The ZIP is put, locked with AES-256, into an outer ZIP together with READ ME FIRST, because a locked ZIP still shows its file names. Every table and file has its SHA-256 in `contents.json`, and `figures.js` adds control figures (balances, savings, shares, both sides of the books, counts).
+
+**76.2 Left out** (`tables.js`): passwords, sign-in codes, reset and invitation tokens, the Google and place connections, the backup password itself and its lists.
+
+**76.3 Documents the system made** have no file; the page draws them. The server opens `/draw-documents` with puppeteer and keeps the result as a web page with pictures inside (`papers.js`). `utils/storedDocument.js` is now the only place that decides which template draws which document. This happens first, with Chrome in one process and closed before the rest, and every stored file goes through the disk one at a time: a backup with a 45 MB file then needs about 280 MB at most, where the servers have 512 MB. If the page does not answer, the content is kept as a plain table. The records themselves are always complete.
+
+**76.4 Places** (`places.js`): GOOGLE (drive.file), ONEDRIVE (Files.ReadWrite, whole account), DROPBOX (App folder), PCLOUD, EMAIL (over 18 MB the records only). App keys are settings of the server. NEW, WAITING, APPROVED, DECLINED, BROKEN, REMOVED. The Admin asks after a test file went there and back; a Director who did not ask approves (`APPROVE_BACKUP_PLACES` can be blocked per person). Another account means a new approval; the same account again does not. The last approved place cannot be taken off.
+
+**76.5 Sending** (`backupService.js`). Each copy is read back and compared; email cannot be. Tried again 1, 3 and 7 hours after the first time; then the Admin and the Directors are told. A permission that is gone is told at once. Older ones beyond `keep_last` are removed after a new one arrived. The job runs every 5 minutes; an advisory lock allows one backup at a time.
+
+**76.6 The password** is stored encrypted (`locks.js`, key from `JWT_SECRET`), because the system must lock each backup by itself. Changing `JWT_SECRET` makes it and the connections unreadable. Numbered; each backup names its number. `backup_password_sheets` keeps the Excel list, encrypted; the keepers open it with their own sign-in password, it is logged and the other keepers are told. Five wrong tries an hour.
+
+**76.7 Putting back** (`restoreService.js`, page `/put-back`). Only into an empty system (no money, no documents, at most two accounts, empty file store), only with that server's `PUT_BACK_KEY`, only with the same table structure. One transaction: check every file, load every table, read every table again and compare its SHA-256, store the files and read them back, work out the control figures and compare. Any difference: nothing is kept. `system_copy` then marks the system. TEST: no email, no jobs, a bar on every page. REAL: the same until the emails to set a password are sent. All sessions end, places must be connected again, keepers must prove the password again. A "records only" file works, without uploaded files.
+
+**76.8 Elsewhere.** To do, the monthly report (Admin and Directors), Statistics › System health and the flag BACKUP_UNTESTED (365 days) read the backups. Tables: `backup_settings`, `backup_passwords`, `backup_keepers`, `backup_password_proofs`, `backup_places`, `backups`, `backup_deliveries`, `backup_password_sheets`, `system_copy`. Diagram `docs/v1.102.0_backups.mermaid`.
+
+Also repaired: a final documentation (`LIFECYCLE_REPORT`) opened from Documents was empty, because every document with a `doc_kind` was given to the meeting templates.
+
+#### 77. Figures that agree to the cent, and complete ledgers (v1.102.1)
+
+Requested 27 Dec 2026: balance sheets and checks ended 0.01 apart, and the EUR savings ledger showed −462.00 where the system kept 1,438.00. No database change.
+
+**77.1 One rounding.** Amounts are stored with four decimals. Each report used to add them up and round its own total, so the same entries could end 0.01 apart. `glService` now gives every entry whole cents before anything is added (`getCarriedAmounts`). If a bank account holds parts of a cent, what is cut from one entry is carried to the next of the same account, so the account still ends on its balance; a reversal undoes exactly what was booked. The premium on shares is what is left after share capital. The balance sheet, income statement, budget and statistics read the same lines. Comparisons are made in whole cents (`sameMoney`).
+
+**77.2 The second currency** (`cms-frontend/src/utils/presentation.js`). Totals are converted first; the cents left over go to the lines that were cut the most, so the lines shown add up to the totals shown and assets equal liabilities plus equity. A line moves by a cent at most in the usual case. The figures in UGX are the official ones and are not touched.
+
+**77.3 The checks** are 15: added `SAVINGS_LEDGER` (members or deposits that do not add up) and `SIDE_FUND_LEDGER`. Each is AGREES, ROUNDING (0.05 or less; no alarm) or DIFFERS. Some checks keep their own wider limit. `GET /statistics/checks/:key/cause` (Admin, Director, Treasurer, Assistant Treasurer; `checkCauseService.js`) runs the check again and says where: the entry with unequal sides, the account whose balance is not the sum of its entries, the month, or the member. It changes nothing.
+
+**77.4 Savings from the first day** (`savingsTraceService.js`). Until v1.41.0 a savings portion recorded with a contribution raised the balance and the bank account but left no entry in `member_savings`. The ledger now adds these bank entries. The member is known from the name in the text (exactly one person), or from the share contribution recorded in the same moment. If neither is certain it is listed without a member and the Treasurer or the Admin chooses (`POST /savings/ledger/deposits/:id/member`); refused if that member's savings do not miss the amount. No balance changes; only the missing record is added, and logged.
+
+**77.5 Reversing an early deposit** lowered the bank account only. The missing record is now added first, so the balance goes down with it; without a certain member the reversal is refused. For one reversed earlier, *Take it off the balance* (`…/settle`) does it once, only when the balance really holds that amount too much.
+
+**77.6 Side fund.** Early payments whose text names the member are listed with their own day and full amount, also when reversed since. Only what no record names stays in the one line *Paid earlier*.
+
+A difference no record explains is never hidden or corrected by the system: it is shown with the name and the amount.
+
 ---
 
 ## 5. Deployment Guide
@@ -3552,6 +3592,8 @@ Derived from the `cms/migration_vX.X.0.sql` files' own header comments — each 
 
 | Version | What changed |
 |---|---|
+| 1.102.1 | **Figures that agree to the cent, and complete ledgers.** Requested 27 Dec 2026. Every entry rounded once; reports in EUR add up line by line; 15 checks with agrees, rounding or differs and *Find the cause*; savings and side fund ledgers from the first day; reversing an early savings deposit lowers the member's balance too. No database change. See §77. |
+| 1.102.0 | **Backups.** A complete, locked, numbered copy of the company every month, sent to Google Drive, OneDrive, Dropbox, pCloud or email and read back; a Director approves each place; password kept and proved by an Admin and a Director, Excel list of all backup passwords; put back into an empty system with every figure compared. New menu group System. Final documentation opens again from Documents. New package `@zip.js/zip.js`. See §76. |
 | 1.101.0 | **Meetings, events and documents together.** The company's own types of meeting, regular meetings with any period, one agenda and one set of minutes shared by the meeting, the generator, Events and Documents, coming or not coming, decisions, action points in To do, papers, the last meeting found by itself, earlier documents matched. See §75. |
 | 1.100.1 | **One look on the computer.** Decided 26 Dec 2026. The blue header band and white cards on every page from 768 px; phones unchanged. The manual with pictures made again. No database change. See §74. |
 | 1.100.0 | **The rest of the statistics and the manual with pictures.** Money and FX, Investments, Office and governance, Legal deadlines (with those the company enters), System use (totals only), System health; a 13th nightly check; the first manual with marked screenshots, downloadable by everyone signed in. See §73. |

@@ -1136,6 +1136,17 @@ const scheduleStatistics = () => {
 };
 
 // ============================================================
+// BACKUPS (v1.102.0) — looks every 5 minutes whether a backup is due, a
+// copy must be sent again, or somebody must be reminded. Not part of the
+// jobs caught up after maintenance: what is due simply waits until it ends.
+// ============================================================
+const scheduleBackups = () => {
+    cron.schedule('*/5 * * * *', async () => {
+        try { if (!(await maintenance.isOn())) await require('../services/backup/backupService').tick(); } catch (err) { logger.error('Backups', { error: err.message }); }
+    });
+};
+
+// ============================================================
 // START ALL SCHEDULED JOBS
 // Called once when the server starts
 // ============================================================
@@ -1163,6 +1174,7 @@ const startAllJobs = () => {
     scheduleCalendarUpkeep(); // v1.94.0
     scheduleLifecycleReports(); // v1.98.2
     scheduleStatistics(); // v1.99.0
+    scheduleBackups(); // v1.102.0
     logger.info('All scheduled jobs started successfully');
 };
 

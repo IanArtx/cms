@@ -41,6 +41,9 @@ router.get('/status', async (req, res) => {
             skipped_jobs: state.skipped_jobs || 0, db_ok: state.db_ok !== false,
         });
     }
+    // v1.102.0 — a system made from a backup says so on every page
+    const copy = await require('../services/systemCopyService').get();
+    if (copy) out.copy = { purpose: copy.purpose, backup_no: copy.backup_no, backup_made: copy.backup_made, open: !!copy.opened_at };
     res.set('Cache-Control', 'no-store');
     res.json({ success: true, data: out });
 });

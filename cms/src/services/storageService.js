@@ -43,6 +43,7 @@ const { createError } = require('../utils/errors');
 
 const isS3Configured = !!(
     process.env.S3_ENDPOINT && process.env.S3_BUCKET &&
+    process.env.S3_BUCKET !== 'none' && // v1.102.0 — "none": a test copy keeps its files in UPLOAD_DIR
     process.env.S3_ACCESS_KEY_ID && process.env.S3_SECRET_ACCESS_KEY
 );
 
@@ -214,6 +215,21 @@ const deleteObject = (key) => {
 // READ a stored file's bytes (v1.81.0) — used to make the app icons
 // from the company logo. Returns null when the file is missing.
 // ============================================================
+// v1.102.0 — straight to a file on the disk, so that a big one never lies whole in the memory. false: it is not there
+const toFile = async (key, file) => {
+    if (!key) return false;
+    const { pipeline } = require('stream/promises');
+    if (isS3Configured) {
+        let obj; try { obj = await s3Client.send(new GetObjectCommand({ Bucket: process.env.S3_BUCKET, Key: key })); } catch (err) {
+            if (err.name === 'NoSuchKey' || err.$metadata?.httpStatusCode === 404) return false;
+            throw err;
+        }
+        await pipeline(obj.Body, fs.createWriteStream(file)); return true;
+    }
+    const from = localFilePath(key); if (!fs.existsSync(from)) return false;
+    await pipeline(fs.createReadStream(from), fs.createWriteStream(file)); return true;
+};
+
 const readBuffer = async (key) => {
     if (!key) return null;
     if (isS3Configured) {
@@ -266,6 +282,7 @@ module.exports = {
     uploadBuffer,
     streamInline,
     readBuffer,
+    toFile,
     sendFileDownload,
     copyObject,
     deleteObject,

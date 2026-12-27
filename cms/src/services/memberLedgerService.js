@@ -16,6 +16,7 @@
 
 const { query } = require('../config/database');
 const { createError } = require('../utils/errors');
+const trace = require('./savingsTraceService'); // v1.102.1 — deposits from before v1.41.0
 
 const r4 = (v) => Math.round((Number(v) + Number.EPSILON) * 10000) / 10000;
 const num = (v) => (v === null || v === undefined ? 0 : parseFloat(v));
@@ -37,7 +38,7 @@ const finish = (rows, { from = null, to = null, kept }) => {
     return {
         opening, rows: shown, total_in: sum('in'), total_out: sum('out'),
         closing: shown.length ? shown[shown.length - 1].balance : opening,
-        balance_now: balance, balance_kept: r4(kept), agrees: Math.abs(balance - num(kept)) < 0.01,
+        balance_now: balance, balance_kept: r4(kept), agrees: Math.abs(balance - num(kept)) < 0.005,
     };
 };
 
@@ -107,13 +108,33 @@ const sideFundMember = async (userId, period) => {
 
     // Money from before payments were kept one by one (v1.41.0): one line
     // per old payment the months still name, the rest as one line.
+    // v1.102.1 — first every earlier payment whose own text names this
+    // member, with its full amount and day, also one reversed since.
     let older = r4(kept + left - tracked);
+    const named = (await query(`
+        SELECT t.id AS tx, t.value_date::text AS date, rr.reference_code, t.amount, t.is_reversed, rv.id AS rev_tx, rv.value_date::text AS rev_date, rvr.reference_code AS rev_ref
+        FROM   transactions t JOIN references_registry rr ON rr.id = t.reference_id
+        LEFT JOIN transactions rv ON rv.reversal_of = t.id LEFT JOIN references_registry rvr ON rvr.id = rv.reference_id
+        CROSS JOIN (SELECT lower(first_name || ' ' || last_name) AS n FROM users WHERE id = $1) me
+        WHERE  t.inflow_type = 'SIDE_FUND_CONTRIBUTION_IN' AND t.is_reversal = FALSE AND t.status = 'POSTED'
+        AND    NOT EXISTS (SELECT 1 FROM side_fund_payment_applications a WHERE a.transaction_id = t.id)
+        AND    (lower(t.description) = 'side fund portion of contribution — ' || me.n OR starts_with(lower(t.description), 'side fund contribution — ' || me.n || ' ('))
+        AND    (SELECT COUNT(*) FROM users u WHERE lower(u.first_name || ' ' || u.last_name) = me.n) = 1
+        ORDER  BY t.value_date, t.id`, [userId])).rows;
+    for (const o of named) {
+        const amount = num(o.amount);
+        if (!o.is_reversed && amount > older + 0.004) continue; // more than is still open: left to the lines below
+        rows.push({ date: o.date, tx: o.tx, seq: 0, kind: 'PAYMENT', reference: o.reference_code, text: 'Payment to the side fund', in: amount, out: 0, reversed: o.is_reversed });
+        if (o.is_reversed) rows.push({ date: o.rev_date || o.date, tx: o.rev_tx || o.tx, seq: 1, kind: 'REVERSAL', reference: o.rev_ref, text: `Reversal of ${o.reference_code}`, in: 0, out: amount });
+        else older = r4(older - amount);
+    }
+    const shownAlready = named.map((o) => o.tx);
     if (Math.abs(older) > 0.004) {
         const old = (await query(`
             SELECT t.id AS tx, t.value_date::text AS date, rr.reference_code, SUM(d.amount_paid) AS amount, string_agg(d.period, ', ' ORDER BY d.period) AS periods
             FROM   side_fund_dues d JOIN transactions t ON t.id = d.transaction_id JOIN references_registry rr ON rr.id = t.reference_id
-            WHERE  d.user_id = $1 AND t.is_reversed = FALSE AND NOT EXISTS (SELECT 1 FROM side_fund_payment_applications a WHERE a.transaction_id = t.id)
-            GROUP  BY t.id, t.value_date, rr.reference_code ORDER BY t.value_date, t.id`, [userId])).rows;
+            WHERE  d.user_id = $1 AND t.is_reversed = FALSE AND t.id <> ALL($2::int[]) AND NOT EXISTS (SELECT 1 FROM side_fund_payment_applications a WHERE a.transaction_id = t.id)
+            GROUP  BY t.id, t.value_date, rr.reference_code ORDER BY t.value_date, t.id`, [userId, rows.filter((r) => shownAlready.includes(r.tx)).map((r) => r.tx)])).rows;
         for (const o of old) {
             const take = Math.min(num(o.amount), Math.max(0, older));
             if (take <= 0.004) continue;
@@ -225,6 +246,13 @@ const savingsLedger = async (userId, period) => {
         LEFT JOIN transactions t ON t.id = m.tx LEFT JOIN references_registry rr ON rr.id = t.reference_id
         LEFT JOIN transactions rv ON rv.reversal_of = t.id AND m.reversed LEFT JOIN references_registry rvr ON rvr.id = rv.reference_id
         WHERE  $1::int IS NULL OR m.user_id = $1`, [userId])).rows;
+    // v1.102.1 — the savings portions of contributions from before v1.41.0
+    const loose = await trace.looseDeposits();
+    const whose = new Map((await query(`SELECT id, first_name || ' ' || last_name AS name FROM users WHERE id = ANY($1::int[])`, [loose.map((d) => d.user_id).filter(Boolean)])).rows.map((u) => [u.id, u.name]));
+    for (const d of loose) if (!userId || d.user_id === userId) moves.push({
+        user_id: d.user_id, currency_code: d.currency_code, amount: d.amount, sign: 1, kind: 'DEPOSIT', text: 'Savings portion of a contribution', tx: d.tx, d: d.value_date, value_date: d.value_date,
+        reference_code: d.reference_code, reversed: d.is_reversed, rev_tx: d.rev_tx, rev_date: d.rev_date, rev_on: d.rev_date, rev_ref: d.rev_ref, member: whose.get(d.user_id) || null,
+    });
     const balances = (await query(`
         SELECT b.user_id, b.currency_id, c.code AS currency_code, b.principal_balance, b.accrued_interest, b.total_interest_paid,
                u.first_name || ' ' || u.last_name AS name
@@ -248,20 +276,27 @@ const savingsLedger = async (userId, period) => {
         for (const m of moves.filter((x) => x.currency_code === code)) {
             const amount = num(m.amount);
             rows.push({
-                date: m.value_date || m.d, tx: m.tx, seq: 0, kind: m.kind, reference: m.reference_code, member: m.member, text: m.text,
+                user_id: m.user_id, date: m.value_date || m.d, tx: m.tx, seq: 0, kind: m.kind, reference: m.reference_code, member: m.member, text: m.text,
                 in: m.sign > 0 ? amount : 0, out: m.sign > 0 ? 0 : amount, reversed: m.reversed,
             });
             if (m.reversed) {
                 rows.push({
-                    date: m.rev_date || m.rev_on, tx: m.rev_tx || m.tx, seq: 1, kind: 'REVERSAL', reference: m.rev_ref, member: m.member,
+                    user_id: m.user_id, date: m.rev_date || m.rev_on, tx: m.rev_tx || m.tx, seq: 1, kind: 'REVERSAL', reference: m.rev_ref, member: m.member,
                     text: `Reversal of ${m.reference_code}`, in: m.sign > 0 ? 0 : amount, out: m.sign > 0 ? amount : 0,
                 });
             }
         }
         const own = balances.filter((b) => b.currency_code === code);
         const kept = own.reduce((s, b) => s + num(b.principal_balance), 0);
+        // v1.102.1 — which member does not add up, and what was never put under a member
+        const adds = new Map();
+        for (const r of rows) adds.set(r.user_id, r4((adds.get(r.user_id) || 0) + num(r.in) - num(r.out)));
+        const differ = own.map((b) => ({ user_id: b.user_id, name: b.name, ledger: adds.get(b.user_id) || 0, kept: num(b.principal_balance), gap: r4(num(b.principal_balance) - (adds.get(b.user_id) || 0)) })).filter((x) => Math.abs(x.gap) >= 0.01);
+        // a deposit reversed before v1.102.1 that was never taken off the balance
+        for (const x of differ) x.reversed_kept = loose.find((d) => d.user_id === x.user_id && d.is_reversed && d.currency_code === code && x.gap > d.amount - 0.005)?.tx || null;
+        const unknown = userId ? [] : loose.filter((d) => !d.user_id && !d.is_reversed && d.currency_code === code).map((d) => ({ tx: d.tx, date: d.value_date, reference: d.reference_code, amount: d.amount, text: d.description }));
         return {
-            currency_code: code, ...finish(rows, { ...period, kept }),
+            currency_code: code, ...finish(rows, { ...period, kept }), differ, unknown,
             interest_waiting: r4(own.reduce((s, b) => s + num(b.accrued_interest), 0)),
             interest_paid: r4(own.reduce((s, b) => s + num(b.total_interest_paid), 0)),
             interest: interest.filter((i) => i.currency_code === code).map((i) => ({ month: i.month, amount: r4(i.amount) })),

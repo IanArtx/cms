@@ -30,6 +30,7 @@ export const MODULE_GROUPS = [
     { id: 'investments', label: 'Investments' },
     { id: 'compliance',  label: 'Compliance' },
     { id: 'office',      label: 'Office' },
+    { id: 'system',      label: 'System' }, // v1.102.0
 ];
 
 export const MODULES = [
@@ -97,10 +98,11 @@ export const MODULES = [
             { name: 'My figures', what: 'Only you: what your shares are worth, your payments, reserves, fines and meetings.' },
             { name: 'Figures to look at', what: 'What the nightly check found unusual, in three levels, and the limits.' },
             { name: 'System use', what: 'Officers only, totals only: how many people sign in and which parts they use. Never who looked at what. A number below 3 is hidden.' },
-            { name: 'System health', what: 'Officers only: the nightly checks, time the system was down, speed, errors, emails, backups, security and size.' },
+            { name: 'System health', what: 'Officers only: the nightly checks (agrees, rounding or differs), time the system was down, speed, errors, emails, backups, security and size.' },
         ],
         tasks: [
             { title: 'Check a figure', who: 'Directors, Treasury (the Secretary for what only officers see)', steps: ['Open Figures to look at.', 'Open the records and see what happened.', 'Click Mark as checked and write what you found. You cannot check something about yourself or that you recorded.'] },
+            { title: 'Find out why two figures differ', who: 'Admin, Directors, Treasurer, Assistant Treasurer', steps: ['Open System health, or click the line about the books on the overview.', 'A check says agrees, rounding or differs. Rounding is a few cents only: nothing is missing and there is nothing to do.', 'On a check that differs click Find the cause. It names the entry, the account, the month or the member, with a link, and says what to do.', 'After the correction click Check again now.'] },
             { title: 'Confirm that a large holding is right', who: 'A Director or the Treasurer, never the person who recorded the investment or is responsible for it', steps: ['Open Figures to look at.', 'On the holding, click This is right and give the reason.', 'It is now information only. It warns again if it grows by more than 10 points.'] },
             { title: 'Add a legal deadline', who: 'Admin, Secretary, Assistant Secretary, Treasury, Directors', steps: ['Open Legal deadlines › Add a deadline (or Add beside one that is not on the list yet).', 'Say what it is, who asks for it, the day, and how often it repeats.', 'The Secretary, the Treasurer and the Directors are reminded 30 and 7 days before, and on the day.'] },
             { title: 'Mark a legal deadline as done', who: 'The same people', steps: ['Click It is done on the deadline.', 'Enter the day and their reference, then Mark as done. If it repeats, the next one appears by itself.', 'Tax returns, allotments and resolutions are marked as filed on their own page (Open).'] },
@@ -140,7 +142,7 @@ export const MODULES = [
     {
         id: 'my-portfolio', always: true, group: 'home', title: 'My portfolio', path: '/portfolio',
         where: 'Click your picture or name at the bottom of the menu, or your picture (top right) › My portfolio.',
-        who: 'Every member (their own). Admins and the Treasurer can open any member\'s portfolio from Office › Members › View Portfolio.',
+        who: 'Every member (their own). Admins and the Treasurer can open any member\'s portfolio from System › Members › View Portfolio.',
         summary: 'Everything you hold in the company on one page, ready to print.',
         purpose: [
             'Shows your shares held and your percentage, their current value, everything you have contributed, your savings balance in each currency, side fund dues overdue, fines outstanding, your deposit balance, loans, roles held and your contribution history.',
@@ -447,7 +449,7 @@ export const MODULES = [
         summary: 'Members\' personal savings, in one or more currencies, kept in the Savings Account.',
         tabs: [
             { name: 'My Savings', what: 'Your balance in each currency, deposits, handouts and conversions — and anything awaiting your confirmation.' },
-            { name: 'Ledger', what: 'Every movement of your savings with a running balance, per currency. The Treasurer, Assistant Treasurer, Directors and Admin can also see every member or one member. Print or PDF, and Excel (CSV).' },
+            { name: 'Ledger', what: 'Every movement of your savings since the first day, with a running balance, per currency, also the savings portions of early contributions. The Treasurer, Assistant Treasurer, Directors and Admin can also see every member or one member. Print or PDF, and Excel (CSV).' },
             { name: 'Pending Approvals', what: 'Deposits and pool inflows waiting for a second Treasurer.' },
             { name: 'All Members', what: 'Every member\'s savings and all deposits, handouts and conversions.' },
         ],
@@ -456,6 +458,7 @@ export const MODULES = [
             { title: 'Pay out interest (a handout)', who: 'Treasury', steps: ['Click New Handout and enter the interest amount for each member.', '15% withholding tax is taken from the interest automatically.', 'Each member confirms it under My Savings ("Confirm I received this") or disputes it.'] },
             { title: 'Turn savings into capital', steps: ['Click Convert to Capital, choose the member and amount.', 'The member confirms ("Confirm — move this into my capital contributions").'] },
             { title: 'Change savings into another currency', steps: ['Click Convert Currency, enter the amount and rate.', 'The member confirms the conversion.'] },
+            { title: 'Settle what does not add up', who: 'Treasurer / Admin', steps: ['Open Ledger › Every member. What does not add up is listed under the movements, name by name.', 'A deposit without a member: choose whose it is and click Put under this member. No balance is changed, and the system refuses a member whose savings do not miss that amount.', 'A deposit that was reversed at the bank account but is still on the balance: click Take it off the balance, then Yes, lower this balance.'] },
             { title: 'Withdraw matured fixed-term savings', steps: ['On the matured savings click Withdraw and follow the form.'] },
             { title: 'Money earned by the savings pool itself', steps: ['Click Pool Inflow (for example interest the fund earned), choose the currency and amount; it needs approval like a deposit.'] },
         ],
@@ -1191,8 +1194,8 @@ export const MODULES = [
         ],
     },
     {
-        id: 'members', navId: 'members', group: 'office', title: 'Members', path: '/users',
-        where: 'Menu › Office › Members.',
+        id: 'members', navId: 'members', group: 'system', title: 'Members', path: '/users',
+        where: 'Menu › System › Members.',
         who: 'Admins (and others with the members permission).',
         summary: 'Everyone with an account, their roles and their access.',
         tabs: [
@@ -1230,8 +1233,33 @@ export const MODULES = [
         ],
     },
     {
-        id: 'settings', navId: 'settings', group: 'office', title: 'Settings', path: '/settings',
-        where: 'Menu › Office › Settings.',
+        id: 'backups', navId: 'backups', group: 'system', title: 'Backups', path: '/backups',
+        where: 'Menu › System › Backups.',
+        who: 'Admin and Directors. The Admin sets up and makes backups; a Director approves where they go.',
+        summary: 'A complete, locked copy of the company, made every month and kept outside the system: all ledgers, documents and settings, with a folder for each member.',
+        tabs: [
+            { name: 'Backups', what: 'The last one, the next one and all earlier ones. Open one to see what is inside, where it arrived and the figures of that day.' },
+            { name: 'How often', what: 'Every day, week, month or quarter, the hour, and how many are kept in each place.' },
+            { name: 'Where they go', what: 'Google Drive, OneDrive, Dropbox, pCloud and email: one or several at the same time. The company needs at least one.' },
+            { name: 'Password', what: 'Who keeps the backup password, proving that you still know it, changing it, and the Excel list with the password of every backup.' },
+            { name: 'Put a backup back', what: 'How to put one into a new, empty system, and noting the yearly test.' },
+        ],
+        tasks: [
+            { title: 'Set up the backups', who: 'Admin', steps: ['Password › Set it: at least 16 characters. Write it on paper first.', 'Choose a Director under Who keeps it and tell the password in person.', 'Where they go › Connect (or Use email). The page shows what must be prepared once.', 'A Director approves it in To do. Nothing is sent before.', 'Back up now, and check that every place says Arrived.'] },
+            { title: 'Approve a place', who: 'Director', steps: ['Open it from To do.', 'Check the account and the folder: it must belong to the company.', 'Approve, or Decline with a reason. Whoever asked cannot approve.'] },
+            { title: 'Prove that you know the password', who: 'Those who keep it', steps: ['Open Password and type the backup password (not your own).', 'It is asked every 2 months. After five wrong tries wait an hour.'] },
+            { title: 'Download the list of backup passwords', who: 'Those who keep it', steps: ['Password › List of passwords: type your own sign-in password, then Download the newest list.', 'Keep the Excel file outside the system and never beside the backups.'] },
+            { title: 'Open a backup', steps: ['Download it, or take it from the place.', 'Use the free program 7-Zip and the backup password. The file inside then opens as usual.'] },
+            { title: 'Do the yearly test', who: 'Admin', steps: ['Put a backup into a new, empty system (docs/BACKUPS_GUIDE.md shows each step). It sends no emails.', 'All figures must agree. Then note it under Put a backup back.'] },
+        ],
+        tour: [
+            { target: 'tabs', text: 'The backups, how often, where they go, the password, and how to put one back.' },
+            { button: 'Back up now', text: 'Make one at once, for example before an update.' },
+        ],
+    },
+    {
+        id: 'settings', navId: 'settings', group: 'system', title: 'Settings', path: '/settings',
+        where: 'Menu › System › Settings.',
         who: 'Admin.',
         summary: 'Everything that configures the system.',
         tabs: [
@@ -1262,8 +1290,8 @@ export const MODULES = [
         ],
     },
     {
-        id: 'about', navId: 'about', group: 'office', title: 'About & manual', path: '/about',
-        where: 'Menu › Office › About.',
+        id: 'about', navId: 'about', group: 'system', title: 'About & manual', path: '/about',
+        where: 'Menu › System › About.',
         who: 'Everyone.',
         summary: 'Company information, this manual, where to find what, the roles, and the PDF download.',
         tasks: [

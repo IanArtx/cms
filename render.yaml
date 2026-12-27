@@ -150,6 +150,22 @@ services:
         sync: false
       - key: GOOGLE_CLIENT_SECRET
         sync: false
+      # --- Backups (v1.102.0) ---
+      # Google Drive uses the two GOOGLE_ values above. Fill in the others
+      # only for the places you use; see docs/BACKUPS_GUIDE.md. A value may
+      # stay empty.
+      - key: MICROSOFT_CLIENT_ID
+        sync: false
+      - key: MICROSOFT_CLIENT_SECRET
+        sync: false
+      - key: DROPBOX_CLIENT_ID
+        sync: false
+      - key: DROPBOX_CLIENT_SECRET
+        sync: false
+      - key: PCLOUD_CLIENT_ID
+        sync: false
+      - key: PCLOUD_CLIENT_SECRET
+        sync: false
       # Only needed if this backend is ever given its own custom
       # domain — RENDER_EXTERNAL_URL (a built-in Render env var, no
       # setup needed) already covers the plain onrender.com address.
@@ -203,7 +219,7 @@ services:
       # Bump this with every migration so the sidebar's version label
       # stays accurate — it's a plain display string, nothing reads it.
       - key: REACT_APP_VERSION
-        value: "1.101.0"
+        value: "1.102.1"
       # Fill in after first deploy — see DEPLOYMENT_GUIDE.md
       - key: REACT_APP_COMPANY_ADDRESS
         sync: false

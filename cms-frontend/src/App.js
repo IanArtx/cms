@@ -87,6 +87,11 @@ import AuditManagementPage from './pages/audit/AuditManagementPage';
 import AuditorPortalPage from './pages/audit/AuditorPortalPage';
 import AuditReviewPage from './pages/audit/AuditReviewPage';
 import FindPage from './pages/find/FindPage'; // v1.92.0 — the QR code on a printed document opens /find/<code>
+import { BackupsPage, BackupPage } from './pages/backups/BackupsPages'; // v1.102.0
+import { HowOftenPage, PlacesPage, ConnectPage, ApprovePage } from './pages/backups/SetupPages';
+import { PasswordPage, PutBackInfoPage } from './pages/backups/PasswordPages';
+import PutBackPage from './pages/backups/PutBackPage';
+import DrawDocuments from './pages/backups/DrawDocuments';
 import MaintenanceGate from './components/maintenance/MaintenanceGate'; // v1.74.0
 
 const queryClient = new QueryClient({
@@ -126,6 +131,10 @@ function App() {
                             clicking their verification email link got bounced to
                             /login before ever reaching this page. */}
                         <Route path="/verify-email" element={<VerifyEmailPage />} />
+                        {/* v1.102.0 — a backup put back into a new, empty system (nobody can
+                            sign in there yet), and the page a backup uses to draw documents */}
+                        <Route path="/put-back" element={<PutBackPage />} />
+                        <Route path="/draw-documents" element={<DrawDocuments />} />
 
                         {/* Protected, but deliberately OUTSIDE AppLayout — a
                             zero-role account has no Sidebar/TopBar to show.
@@ -233,6 +242,15 @@ function App() {
                             <Route path="portfolio" element={<MemberPortfolioPage />} />
                             <Route path="profile" element={<ProfilePage />} />
                             <Route path="settings" element={<SettingsPage />} />
+                            {/* v1.102.0 — backups */}
+                            <Route path="backups" element={<BackupsPage />} />
+                            <Route path="backups/how-often" element={<HowOftenPage />} />
+                            <Route path="backups/places" element={<PlacesPage />} />
+                            <Route path="backups/connect/:kind" element={<ConnectPage />} />
+                            <Route path="backups/approve/:id" element={<ApprovePage />} />
+                            <Route path="backups/password" element={<PasswordPage />} />
+                            <Route path="backups/put-back" element={<PutBackInfoPage />} />
+                            <Route path="backups/:id" element={<BackupPage />} />
                             <Route path="dividends" element={<DividendsPage />} />
                             <Route path="share-capital" element={<ShareCapitalPage />} />
                             <Route path="tax" element={<TaxPage />} />

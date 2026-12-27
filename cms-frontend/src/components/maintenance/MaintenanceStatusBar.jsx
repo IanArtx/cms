@@ -26,6 +26,13 @@ const MaintenanceStatusBar = () => {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(null);
 
+    // v1.102.0 — a system made from a backup says so on every page
+    const copy = status?.copy && (status.copy.purpose === 'TEST' || !status.copy.open) ? status.copy : null;
+    if (!status?.on && copy) return (
+        <div role="status" className="bg-amber-400 text-amber-950 px-4 md:px-6 py-2 text-sm">
+            <strong>{copy.purpose === 'TEST' ? 'This is a test copy' : 'This system is not open yet'}</strong> made from backup {copy.backup_no}. It sends no email and does no nightly work{copy.purpose === 'TEST' ? '. Nothing recorded here reaches the real system.' : ' until everyone was asked to set a new password (page /put-back).'}
+        </div>
+    );
     if (!status?.on) return null;
 
     const turnOff = async () => {

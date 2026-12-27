@@ -1,12 +1,11 @@
 // ============================================================
 // STATISTICS, SYSTEM USE AND SYSTEM HEALTH (v1.100.0): officers.
-// Use: totals only, never who looked at what. Health: numbers only; the
-// Admin notes the backups.
+// Use: totals only, never who looked at what. Health: numbers only.
+// v1.102.0 — the system makes the backups itself (System › Backups).
 // ============================================================
-import { useState } from 'react';
+import Checks from '../../components/statistics/Checks'; // v1.102.1
+import { Link } from 'react-router-dom';
 import { statisticsAPI } from '../../api/endpoints';
-import ErrorMessage from '../../components/common/ErrorMessage';
-import { getErrorMessage } from '../../utils/helpers';
 import { Hero, MonthBars, NameBars, Rows, StatCard, StatFrame, Tile, dayText, monthLong, pctText, plural, useStat } from '../../components/statistics/kit';
 
 const soft = { color: 'var(--cms-text-secondary)' };
@@ -35,21 +34,6 @@ export const UsePage = () => {
     );
 };
 
-const Backup = ({ onDone }) => {
-    const [f, setF] = useState(null); const [error, setError] = useState(null);
-    const save = async (e) => { e.preventDefault(); setError(null); try { await statisticsAPI.noteBackup(f); setF(null); onDone(); } catch (x) { setError(getErrorMessage(x)); } };
-    if (!f) return <button type="button" className="btn-secondary mt-2" onClick={() => setF({ kind: 'SEEN', happened_on: '', note: '' })}>Note a backup or a test</button>;
-    const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
-    return (
-        <form onSubmit={save} className="mt-3 rounded-2xl p-3 grid sm:grid-cols-2 gap-3" style={{ background: 'var(--cms-surface-2)' }}>
-            {error && <div className="sm:col-span-2"><ErrorMessage message={error} /></div>}
-            <div><label className="label" htmlFor="bk-kind">What</label><select id="bk-kind" className="input" value={f.kind} onChange={set('kind')}><option value="SEEN">I saw the newest backup on Render</option><option value="RESTORED">I restored one as a test</option></select></div>
-            <div><label className="label" htmlFor="bk-day">{f.kind === 'SEEN' ? 'Day of that backup' : 'Day of the test'}</label><input id="bk-day" className="input" type="date" required value={f.happened_on} onChange={set('happened_on')} /></div>
-            <div className="sm:col-span-2"><label className="label" htmlFor="bk-note">What you saw</label><input id="bk-note" className="input" required minLength={5} maxLength={500} value={f.note} onChange={set('note')} /></div>
-            <div className="sm:col-span-2 flex gap-2 justify-end"><button type="button" className="btn-secondary" onClick={() => setF(null)}>Cancel</button><button type="submit" className="btn-primary">Save</button></div>
-        </form>
-    );
-};
 export const HealthPage = () => {
     const s = useStat(() => statisticsAPI.health(), []);
     const d = s.data;
@@ -70,9 +54,9 @@ export const HealthPage = () => {
                         <Tile label="Emails sent" value={mails ? `${d.emails.sent} of ${mails}` : '–'} sub={d.emails.failed ? `${d.emails.failed} refused by the mail server` : 'none was refused'} tone={d.emails.failed ? 'warn' : ''} />
                     </div>
                     <div className="grid md:grid-cols-2 gap-3 md:gap-4 items-start">
-                        <StatCard title="What is compared every night" figure="checks">{c.rows.map((x) => <div key={x.check_key} className="stat-row"><span className="flex-1">{x.label}</span><span className={`delta ${x.ok ? 'delta-up' : 'delta-down'}`}>{x.ok ? 'agrees' : 'differs'}</span></div>)}{!c.total && <p className="m-0 text-sm" style={soft}>They run tonight for the first time.</p>}</StatCard>
+                        <Checks title="What is compared every night" figure="checks" rows={c.rows} onRan={s.reload} />
                         <div className="space-y-3 md:space-y-4">
-                            <StatCard title="Backups" figure="backups" note="Render makes the backups. This system cannot see them, so the Admin notes them here."><Rows rows={[['Newest backup seen', d.backups.seen ? dayText(d.backups.seen.happened_on) : 'not noted', d.backups.seen ? `${d.backups.seen.note} (${d.backups.seen.by_name})` : null, d.backups.seen ? null : 'low'], ['Last test of restoring one', d.backups.restored ? dayText(d.backups.restored.happened_on) : 'not noted', d.backups.restored ? `${ago(d.backups.restored.happened_on)}; due every ${d.backups.every} days` : `due every ${d.backups.every} days`, d.backups.restored ? null : 'low']]} />{d.admin && <Backup onDone={s.reload} />}</StatCard>
+                            <StatCard title="Backups" figure="backups" note={d.backups.own ? (d.backups.own.places ? null : 'No place for the backups is approved yet.') : 'Run the database updater (v1.102.0).'}><Rows rows={[['Last complete backup', d.backups.own?.last ? `number ${d.backups.own.last.no}` : 'none yet', d.backups.own?.last ? dayText(d.backups.own.last.started_at) : null, d.backups.own?.last ? null : 'low'], ['Places', d.backups.own?.places ?? '–', null, d.backups.own?.places ? null : 'low'], ['Last test of putting one back', d.backups.restored ? dayText(d.backups.restored.happened_on) : 'not noted', d.backups.restored ? `${ago(d.backups.restored.happened_on)}; due every ${d.backups.every} days` : `due every ${d.backups.every} days`, d.backups.restored ? null : 'low']]} /><Link to="/backups" className="text-[13px] font-bold inline-block mt-2" style={{ color: 'var(--cms-primary-text)' }}>Open the backups</Link></StatCard>
                             <StatCard title="Security" figure="security"><Rows rows={[['Wrong passwords', d.security.failed, d.security.failed ? `most in one day: ${d.security.failed_day}` : null], ['Sign-ins turned away', d.security.blocked, 'after 10 tries in 15 minutes', d.security.blocked ? 'low' : null], ['Sign-ins from a new place', d.security.new_places], ['Roles given or taken', d.security.roles]]} /></StatCard>
                             <StatCard title="Storage" unit="MB" figure="storage" note={d.sizes.length ? `Database ${mb(d.sizes[d.sizes.length - 1].database_bytes)} MB, documents ${mb(d.sizes[d.sizes.length - 1].document_bytes)} MB.` : 'The first size is noted tonight.'}>{d.sizes.length > 0 && <MonthBars label="Storage" items={d.sizes.map((x) => ({ month: x.month, value: mb(x.database_bytes + x.document_bytes), text: `${mb(x.database_bytes + x.document_bytes)} MB`, short: mb(x.database_bytes + x.document_bytes) }))} />}</StatCard>
                         </div>

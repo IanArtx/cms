@@ -39,7 +39,7 @@ const formatCurrencyTotals = (totals) => {
         .join(', ');
 };
 
-const buildGeneralReportSummaryHtml = (report, companyName, recipientName) => {
+const buildGeneralReportSummaryHtml = (report, companyName, recipientName, backup = null) => {
     const income   = formatCurrencyTotals(sumByCurrency(report.income));
     const expenses = formatCurrencyTotals(sumByCurrency(report.expenses));
 
@@ -54,6 +54,7 @@ const buildGeneralReportSummaryHtml = (report, companyName, recipientName) => {
             <li>Active loans: <strong>${report.loans.length}</strong></li>
             <li>Active grants: <strong>${report.grants.length}</strong></li>
             <li>Upcoming events (next 30 days): <strong>${report.upcoming_events.length}</strong></li>
+            ${backup ? `<li>Backups: ${backup}</li>` : ''}
         </ul>
         <p>See the attached PDF for the full report.</p>
     `;
@@ -734,6 +735,9 @@ const sendGeneralReportToAllMembers = async (year, month) => {
     `);
 
     const policy = require('./emailPolicyService'); // v1.88.0 — email controls
+    // v1.102.0 — the Admin and the Directors also read how the backups stand
+    const backups = await require('./backup/backupService').summary().catch(() => null);
+    const officers = new Set((await query(`SELECT ur.user_id FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.revoked_at IS NULL AND r.name IN ('Admin', 'Director')`)).rows.map((x) => x.user_id));
     const results = [];
     for (const member of members.rows) {
         const decision = await policy.decide(member.id, 'MONTHLY_REPORT');
@@ -748,7 +752,7 @@ const sendGeneralReportToAllMembers = async (year, month) => {
             results.push({ email: member.email, success: true, held: decision });
             continue;
         }
-        const html = buildGeneralReportSummaryHtml(report, branding.company_name, member.first_name);
+        const html = buildGeneralReportSummaryHtml(report, branding.company_name, member.first_name, officers.has(member.id) && backups ? backups.words : null);
         const result = await sendEmail({
             to:      member.email,
             subject,
